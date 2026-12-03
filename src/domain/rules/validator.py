@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import contextvars
 import difflib
+import functools
+import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 import esprima
@@ -673,6 +676,49 @@ _RECORD_GETTER_CLASSES: dict[str, str] = {
     "programEnrolment": "ProgramEnrolment",
     "concept": "Concept",
 }
+# What a record's lists hold (`programEnrolment.encounters` → ProgramEncounter),
+# curated from avni-models under resources/rules/record_lists.json. A list read
+# there types the items a rule takes from it (`encounters.map(e => ...)`,
+# `for (const e of ...)`, `.find(...)`), so a property called on an item is as
+# certain as one called on params.entity.
+_RECORD_LISTS_PATH = Path(__file__).resolve().parents[3] / "resources" / "rules" / "record_lists.json"
+
+
+@functools.lru_cache(maxsize=1)
+def _record_list_items() -> dict[tuple[str, str], str]:
+    """(declaring class, member) → class of the items, or empty (logged) when
+    the file is missing or unreadable, so items are left untyped."""
+    try:
+        rows = json.loads(_RECORD_LISTS_PATH.read_text(encoding="utf-8"))["lists"]
+        return {(row["class"], row["member"]): row["items"] for row in rows}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning(f"record lists unreadable ({_RECORD_LISTS_PATH}): {exc}; list items stay untyped")
+        return {}
+
+
+# Array methods whose callback gets the items: method → (callback argument,
+# parameters that are items).
+_ITEM_CALLBACKS: dict[str, tuple[int, tuple[int, ...]]] = {
+    **{name: (0, (0,)) for name in (
+        "map", "filter", "find", "findLast", "findIndex", "findLastIndex", "forEach", "some", "every", "flatMap",
+    )},
+    "sort": (0, (0, 1)), "toSorted": (0, (0, 1)), "reduce": (0, (1,)), "reduceRight": (0, (1,)),
+}
+# Array methods that return a list of the same items, and ones that return an item.
+_SAME_ITEM_LIST_METHODS: frozenset[str] = frozenset({"filter", "slice", "sort", "toSorted", "reverse", "toReversed"})
+_ITEM_RESULT_METHODS: frozenset[str] = frozenset({"find", "findLast", "at", "pop", "shift"})
+# lodash functions `fn(list, callback)` whose callback gets the items, ones
+# that return a list of the same items, and ones that return an item.
+_LODASH_ITEM_CALLBACKS: dict[str, tuple[int, ...]] = {
+    **{name: (0,) for name in (
+        "map", "filter", "reject", "find", "findLast", "findIndex", "findLastIndex", "forEach", "each", "some",
+        "every", "flatMap", "sortBy", "maxBy", "minBy", "sumBy", "groupBy", "countBy", "keyBy", "partition",
+        "uniqBy",
+    )},
+    "reduce": (1,), "reduceRight": (1,),
+}
+_LODASH_SAME_ITEM_LIST: frozenset[str] = frozenset({"filter", "reject", "sortBy", "reverse", "uniqBy", "uniq", "compact"})
+_LODASH_ITEM_RESULT: frozenset[str] = frozenset({"find", "findLast", "first", "head", "last", "maxBy", "minBy", "nth"})
 _RULE_ENTITY_PATH = ("params", "entity")
 _RULES_CONFIG_PATH = ("imports", "rulesConfig")
 # Values a rule builds itself; a name holding one is not a record.
@@ -698,6 +744,14 @@ class _MemberTyper:
         entity_param = known_entity_param(spec.form_type)
         self._form_class = _ENTITY_PARAM_CLASSES.get(entity_param) if entity_param else None
         self._resolving: set[int] = set()
+        # A function written as an argument → the call it is given to and the argument's position.
+        self._callback_calls: dict[int, tuple[Any, int]] = {}
+        for call in _iter_nodes(tree):
+            if getattr(call, "type", None) not in ("CallExpression", "NewExpression"):
+                continue
+            for position, argument in enumerate(getattr(call, "arguments", None) or []):
+                if getattr(argument, "type", None) in ("ArrowFunctionExpression", "FunctionExpression"):
+                    self._callback_calls[id(argument)] = (call, position)
 
     def class_of(self, node: Any) -> str | None:
         node_type = getattr(node, "type", None)
@@ -715,7 +769,19 @@ class _MemberTyper:
         if node_type == "MemberExpression" and not getattr(node, "computed", False):
             prop = getattr(getattr(node, "property", None), "name", None)
             return self._member_class(self.class_of(node.object), prop)
+        if node_type == "MemberExpression":
+            # `list[0]`: an item of a list of records.
+            index = getattr(node, "property", None)
+            if getattr(index, "type", None) == "Literal" and isinstance(getattr(index, "value", None), int) \
+                    and not isinstance(index.value, bool):
+                return self.item_class(node.object)
+            return None
         if node_type == "CallExpression":
+            item = self._item_result_class(node)
+            if item is not None:
+                return item
+            if getattr(node.callee, "type", None) != "MemberExpression":
+                return None
             method = None if getattr(node.callee, "computed", False) else _method_name(node)
             owner = self.class_of(node.callee.object) if method else None
             return self._members.result_class(owner, method) if owner else None
@@ -787,7 +853,115 @@ class _MemberTyper:
         finally:
             self._resolving.discard(id(binding))
 
+    def item_class(self, node: Any) -> str | None:
+        """The class of the items in `node` when it is certainly a list of
+        records (`programEnrolment.encounters`, `individual.getEncounters()`,
+        a `.filter(...)` of one, or a name holding one), else None."""
+        node_type = getattr(node, "type", None)
+        if node_type == "MemberExpression" and not getattr(node, "computed", False):
+            owner = self.class_of(node.object)
+            prop = getattr(getattr(node, "property", None), "name", None)
+            return self._list_items(owner, prop) if owner and self._members.kind(owner, prop) == GETTER else None
+        if node_type == "CallExpression":
+            callee = getattr(node, "callee", None)
+            lodash = self._lodash_function(callee)
+            if lodash is not None:
+                arguments = getattr(node, "arguments", None) or []
+                return self.item_class(arguments[0]) if lodash in _LODASH_SAME_ITEM_LIST and arguments else None
+            if getattr(callee, "type", None) != "MemberExpression" or getattr(callee, "computed", False):
+                return None
+            method = _method_name(node)
+            if method in _SAME_ITEM_LIST_METHODS:
+                items = self.item_class(callee.object)
+                if items is not None:
+                    return items
+            owner = self.class_of(callee.object)
+            return self._list_items(owner, method) if owner and self._members.kind(owner, method) == "method" else None
+        if node_type == "Identifier":
+            binding = self._scopes.binding_of(node)
+            source = binding.single_source if binding is not None else None
+            if source is None or source[1] != () or source[0] is RULE_ARGUMENT or id(binding) in self._resolving:
+                return None
+            self._resolving.add(id(binding))
+            try:
+                return self.item_class(source[0])
+            finally:
+                self._resolving.discard(id(binding))
+        return None
+
+    def _list_items(self, owner: str, member: str | None) -> str | None:
+        """What `owner.member` holds when it is one of a record's lists, taking the
+        member's declaring class from the class lineage."""
+        if member is None:
+            return None
+        # Only the nearest class that declares the member decides: a subclass
+        # overriding a parent's list holds what the subclass returns.
+        declaring = next(
+            (cls for cls in self._members.lineage(owner) if member in self._members.classes[cls]["members"]), None,
+        )
+        items = _record_list_items().get((declaring, member)) if declaring is not None else None
+        return items if items is not None and self._members.is_known(items) else None
+
+    def _item_result_class(self, call: Any) -> str | None:
+        """The class of an item a call takes from a list of records:
+        `list.find(...)`, `list.at(0)`, `_.last(list)`, `_.maxBy(list, ...)`."""
+        callee = getattr(call, "callee", None)
+        lodash = self._lodash_function(callee)
+        arguments = getattr(call, "arguments", None) or []
+        if lodash is not None:
+            return self.item_class(arguments[0]) if lodash in _LODASH_ITEM_RESULT and arguments else None
+        if getattr(callee, "type", None) == "MemberExpression" and not getattr(callee, "computed", False) \
+                and _method_name(call) in _ITEM_RESULT_METHODS:
+            return self.item_class(callee.object)
+        return None
+
+    def _lodash_function(self, callee: Any) -> str | None:
+        """`fn` of `imports.lodash.fn` or of the global `_.fn` / `lodash.fn`."""
+        if getattr(callee, "type", None) != "MemberExpression" or getattr(callee, "computed", False):
+            return None
+        name = getattr(getattr(callee, "property", None), "name", None)
+        path = self.rule_argument_path(callee)
+        if path is not None:
+            return name if path[:2] == ("imports", "lodash") and len(path) == 3 else None
+        root = getattr(callee, "object", None)
+        if getattr(root, "type", None) == "Identifier" and root.name in ("_", "lodash") \
+                and self._scopes.binding_of(root) is None:
+            return name
+        return None
+
+    def _callback_item_class(self, binding: Binding) -> str | None:
+        """The class of a callback's parameter that receives the items of a
+        list of records (`encounters.map(e => ...)`, `_.filter(list, e => ...)`)."""
+        function, position = binding.param_of
+        call, argument = self._callback_calls.get(id(function), (None, None))
+        if call is None or getattr(call, "type", None) != "CallExpression":
+            return None
+        callee = getattr(call, "callee", None)
+        lodash = self._lodash_function(callee)
+        arguments = getattr(call, "arguments", None) or []
+        if lodash is not None:
+            item_params = _LODASH_ITEM_CALLBACKS.get(lodash)
+            if item_params is None or argument != 1 or position not in item_params:
+                return None
+            return self.item_class(arguments[0])
+        if getattr(callee, "type", None) != "MemberExpression" or getattr(callee, "computed", False):
+            return None
+        shape = _ITEM_CALLBACKS.get(_method_name(call))
+        if shape is None or argument != shape[0] or position not in shape[1]:
+            return None
+        return self.item_class(callee.object)
+
     def _binding_class(self, binding: Binding | None) -> str | None:
+        if binding is not None and not binding.reassigned and len(binding.sources) == 1 \
+                and id(binding) not in self._resolving \
+                and (binding.param_of is not None or binding.element_of is not None):
+            self._resolving.add(id(binding))
+            try:
+                if binding.param_of is not None:
+                    return self._callback_item_class(binding)
+                return self.item_class(binding.element_of)
+            finally:
+                self._resolving.discard(id(binding))
         source = binding.single_source if binding is not None else None
         if source is None or source[1] is None or source[0] is RULE_ARGUMENT or id(binding) in self._resolving:
             return None
@@ -802,7 +976,11 @@ class _MemberTyper:
         return owner
 
     def _member_class(self, owner: str | None, prop: str | None) -> str | None:
-        if owner is None or prop is None:
+        """The class of reading `owner.prop` (no call). Only a getter or field
+        reads a value; reading a method gives the function itself, so
+        `builder.skipAnswers.apply(...)` is a Function's apply, not the
+        builder's."""
+        if owner is None or prop is None or self._members.kind(owner, prop) not in PROPERTY_KINDS:
             return None
         returned = self._members.result_class(owner, prop)
         if returned is not None:

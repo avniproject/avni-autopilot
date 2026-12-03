@@ -41,6 +41,12 @@ class Binding:
     # The declaring node of a function or class.
     node: Any = None
     reassigned: bool = False
+    # A plain parameter (`e`, not destructured or defaulted): its function
+    # and position, so a callback's parameter can be typed from the list the
+    # callback is given.
+    param_of: tuple[Any, int] | None = None
+    # A `for (const e of list)` variable: the list it takes its values from.
+    element_of: Any = None
 
     @property
     def single_source(self) -> tuple[Any, tuple[str, ...] | None] | None:
@@ -139,7 +145,17 @@ class Scopes:
         elif node_type in _LOOPS or node_type == "SwitchStatement":
             if node_type in ("ForInStatement", "ForOfStatement") and node.left.type != "VariableDeclaration":
                 self._assignments.append((node.left, None, scope))
-            self._visit_children(node, Scope(parent=scope, is_function=False))
+            inner = Scope(parent=scope, is_function=False)
+            self._visit_children(node, inner)
+            if node_type == "ForOfStatement" and node.left.type == "VariableDeclaration":
+                declarators = node.left.declarations or []
+                target = getattr(declarators[0], "id", None) if len(declarators) == 1 else None
+                if getattr(target, "type", None) == "Identifier":
+                    binding = inner.lookup(target.name)
+                    # Only the loop's own declaration: inside `catch (e)` a
+                    # `for (var e of …)` finds the catch parameter first.
+                    if binding is not None and binding.kind == node.left.kind and len(binding.sources) == 1:
+                        binding.element_of = node.right
         elif node_type == "CatchClause":
             inner = Scope(parent=scope, is_function=False)
             param = getattr(node, "param", None)
@@ -169,6 +185,10 @@ class Scopes:
                 self._declare_pattern(param, inner, "param", RULE_ARGUMENT, (), inner)
             else:
                 self._declare_pattern(param, inner, "param", None, None, inner)
+                if getattr(param, "type", None) == "Identifier":
+                    binding = inner.bindings.get(param.name)
+                    if binding is not None and binding.kind == "param" and len(binding.sources) == 1:
+                        binding.param_of = (node, index)
         body = getattr(node, "body", None)
         if getattr(body, "type", None) == "BlockStatement":
             self._scope_of[id(body)] = inner

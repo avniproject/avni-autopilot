@@ -137,10 +137,11 @@ def test_a_real_method_keeps_its_call() -> None:
 
 
 def test_a_property_called_on_a_value_the_checker_cannot_type_is_warned_but_not_blocked() -> None:
+    # `visit` is a parameter of the rule's own helper: nothing says what it is given.
     js = _visit_schedule(
         "programEncounter",
-        "_.maxBy(programEncounter.programEnrolment.encounters, (visit) => visit.encounterDateTime()).encounterDateTime",
-    ).replace("const visitDate", "const _ = imports.lodash;\n  const visitDate")
+        "readDate(programEncounter)",
+    ).replace("const visitDate", "function readDate(visit) { return visit.encounterDateTime(); }\n  const visitDate")
 
     ok, warnings = check(_result(js), _spec("ProgramEncounter"))
 
@@ -151,6 +152,18 @@ def test_a_property_called_on_a_value_the_checker_cannot_type_is_warned_but_not_
         "function, so if this value is a record the call throws when the rule runs; read it as "
         "`.encounterDateTime` without ()")
     ]
+
+
+def test_an_item_of_a_records_list_taken_through_lodash_is_typed() -> None:
+    js = _visit_schedule(
+        "programEncounter",
+        "_.maxBy(programEncounter.programEnrolment.encounters, (visit) => visit.encounterDateTime()).encounterDateTime",
+    ).replace("const visitDate", "const _ = imports.lodash;\n  const visitDate")
+
+    ok, warnings = check(_result(js), _spec("ProgramEncounter"))
+
+    assert not ok
+    assert _member_warnings(warnings) == [validator._property_call_warning("encounterDateTime", "ProgramEncounter")], warnings
 
 
 def test_a_rule_condition_getter_called_as_a_function_is_rejected() -> None:
@@ -733,12 +746,14 @@ def test_a_chain_on_a_library_global_or_own_value_gets_no_warning(body: str) -> 
     assert _member_warnings(warnings) == [] and _possible_warnings(warnings) == [], warnings
 
 
-def test_a_chain_on_a_records_method_result_still_gets_a_soft_warning() -> None:
+def test_an_item_of_a_records_method_result_is_typed() -> None:
     body = "const enrolment = params.entity.programEnrolment;\n  enrolment.getEncounters(true)[0].encounterDateTime();"
 
-    _ok, warnings = check(_result(_rule(body)), _spec("ProgramEncounter"))
+    ok, warnings = check(_result(_rule(body)), _spec("ProgramEncounter"))
 
-    assert len(_possible_warnings(warnings)) == 1, warnings
+    assert not ok
+    assert _member_warnings(warnings) == [validator._property_call_warning("encounterDateTime", "ProgramEncounter")], warnings
+    assert _possible_warnings(warnings) == [], warnings
 
 
 def test_an_unknown_or_open_member_is_never_judged() -> None:
@@ -1160,3 +1175,111 @@ def test_a_member_list_without_the_client_part_skips_the_undeclared_name_check(
     ok, warnings = check(_result(_rule("const v = programEncounter;")), _spec("ProgramEncounter"))
 
     assert ok and _undeclared(warnings) == [], warnings
+
+
+# ── Items of a record's lists ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("form_type", "body", "member", "owner"),
+    [
+        ("ProgramEnrolment", "params.entity.encounters.map(e => e.encounterDateTime());", "encounterDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "const pe = params.entity;\n  const last = pe.getEncounters(true).find(e => e.voided === false);\n  last.encounterDateTime();", "encounterDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "const pe = params.entity;\n  for (const e of pe.getEncountersOfType(\"Follow up\")) { e.cancelDateTime(); }", "cancelDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "params.entity.encounters.filter(e => !e.voided).sort((a, b) => a.encounterDateTime() - b.encounterDateTime);", "encounterDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "imports.lodash.filter(params.entity.encounters, e => e.earliestVisitDateTime());", "earliestVisitDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "params.entity.encounters.reduce((latest, e) => e.maxVisitDateTime(), null);", "maxVisitDateTime", "ProgramEncounter"),
+        ("ProgramEnrolment", "params.entity.individual.enrolments.map(x => x.enrolmentDateTime());", "enrolmentDateTime", "ProgramEnrolment"),
+        ("ProgramEnrolment", "params.entity.individual.enrolments[0].enrolmentDateTime();", "enrolmentDateTime", "ProgramEnrolment"),
+        ("Encounter", "params.entity.individual.getEncounters(true).map(e => e.encounterDateTime());", "encounterDateTime", "Encounter"),
+        ("ProgramEncounter", "const visits = params.entity.programEnrolment.scheduledEncounters();\n  visits.forEach(v => v.earliestVisitDateTime());", "earliestVisitDateTime", "ProgramEncounter"),
+    ],
+)
+def test_a_property_called_on_an_item_of_a_records_list_is_rejected(
+    form_type: str, body: str, member: str, owner: str,
+) -> None:
+    ok, warnings = check(_result(_rule(body)), _spec(form_type))
+
+    assert not ok
+    assert validator._property_call_warning(member, owner) in _member_warnings(warnings), warnings
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "params.entity.encounters.map(e => e.encounterDateTime);",
+        "params.entity.encounters.map(e => e.getRealEventDate());",
+        "params.entity.observations.map(o => o.concept.name);",
+        "params.entity.encounters.map((e, i) => i.toFixed());",
+        "[1, 2].map(e => e.toFixed());",
+        "let e = null;\n  for (e of params.entity.encounters) { console.log(e); }",
+        "params.entity.encounters.map(e => { e = {x: () => 1}; return e.x(); });",
+        "params.entity.encounters.map(readDate);\n  function readDate(e) { return e.encounterDateTime; }",
+    ],
+)
+def test_an_item_of_a_records_list_used_correctly_passes(body: str) -> None:
+    ok, warnings = check(_result(_rule(body)), _spec("ProgramEnrolment"))
+
+    assert ok, warnings
+    assert _member_warnings(warnings) == [], warnings
+
+
+def test_a_missing_method_on_an_item_of_a_records_list_is_rejected() -> None:
+    ok, warnings = check(_result(_rule("params.entity.encounters.map(e => e.noSuchThing());")), _spec("ProgramEnrolment"))
+
+    assert not ok
+    assert any(w.startswith("no such method: ProgramEncounter has no method 'noSuchThing'") for w in warnings), warnings
+
+
+def test_every_record_list_is_a_member_of_its_class_and_holds_a_known_class() -> None:
+    members = validator.load_class_members()
+    assert members is not None
+    lists = validator._record_list_items()
+    assert lists
+    for (owner, member), items in lists.items():
+        assert member in members.classes[owner]["members"], (owner, member)
+        assert members.kind(owner, member) in (validator.GETTER, "method"), (owner, member)
+        assert members.is_known(items), items
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # `var` declared again: the loop's list no longer decides what `e` holds.
+        "for (var e of params.entity.encounters) { console.log(e); }\n  for (var e of params.entity.observations) { e.getValue(); }",
+        "for (var e of params.entity.encounters) { console.log(e); }\n  var e = params.entity.individual;\n  e.getAgeInYears();",
+        "params.entity.encounters.map(e => { var e = params.entity.individual; return e.getAgeInYears(); });",
+        "try { console.log(1); } catch (e) {\n    for (var e of params.entity.encounters) { console.log(e); }\n    e.getMessage();\n  }",
+    ],
+)
+def test_a_name_declared_again_is_not_typed_from_the_first_list(body: str) -> None:
+    ok, warnings = check(_result(_rule(body)), _spec("ProgramEnrolment"))
+
+    assert ok, warnings
+    assert _member_warnings(warnings) == [], warnings
+
+
+def test_a_chain_on_a_list_the_rule_builds_from_records_still_gets_a_soft_warning() -> None:
+    body = "const visits = [].concat(params.entity.encounters);\n  visits[0].encounterDateTime();"
+
+    ok, warnings = check(_result(_rule(body)), _spec("ProgramEnrolment"))
+
+    assert ok, warnings
+    assert _member_warnings(warnings) == [], warnings
+    assert len(_possible_warnings(warnings)) == 1, warnings
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # From a live JSS registration rule: a method read without () is a function.
+        "statusBuilder.skipAnswers.apply(statusBuilder, []);",
+        "statusBuilder.skipAnswers.call(statusBuilder, \"Yes\");",
+        "const skip = statusBuilder.skipAnswers.bind(statusBuilder);\n  skip(\"Yes\");",
+        "encounter.getObservationValue.call(encounter, \"Referral\");",
+    ],
+)
+def test_a_method_read_without_calling_it_is_a_function(body: str) -> None:
+    _ok, warnings = check(_result(_field_rule(body), RuleKind.FORM_ELEMENT), _spec("Encounter", RuleKind.FORM_ELEMENT))
+
+    assert _member_warnings(warnings) == [], warnings

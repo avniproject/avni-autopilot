@@ -136,6 +136,10 @@ class ClassMembers:
         parent = self.classes[lineage[-1]].get("extends")
         return parent is None
 
+    def lineage(self, class_name: str) -> list[str]:
+        """`class_name` and the classes it extends, nearest first."""
+        return list(self._lineage(class_name))
+
     def _lineage(self, class_name: str):
         seen: set[str] = set()
         current: str | None = class_name

@@ -1,0 +1,116 @@
+{
+  "description": "What a record's lists hold, so the rule checker can type the items a rule takes from them (encounters.map(e => ...), for...of, .find(...)). Curated from avni-models v1.33.90: the realm schema ({type: \"list\", objectType: ...}, returned by the getter through toEntityList) and the methods that filter or sort those lists (Individual.js, ProgramEnrolment.js, AbstractEncounter.js). Check against avni-models when its version changes; tests/domain/rules/test_validator_member_calls.py checks every member against class_members.json.",
+  "source": "avni-models v1.33.90",
+  "lists": [
+    {
+      "class": "Individual",
+      "member": "enrolments",
+      "items": "ProgramEnrolment"
+    },
+    {
+      "class": "Individual",
+      "member": "nonVoidedEnrolments",
+      "items": "ProgramEnrolment"
+    },
+    {
+      "class": "Individual",
+      "member": "encounters",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "nonVoidedEncounters",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "getEncounters",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "scheduledEncounters",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "everScheduledEncounters",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "scheduledEncountersOfType",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "everScheduledEncountersOfType",
+      "items": "Encounter"
+    },
+    {
+      "class": "Individual",
+      "member": "observations",
+      "items": "Observation"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "encounters",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "nonVoidedEncounters",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "getEncounters",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "getEncountersOfType",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "scheduledEncounters",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "everScheduledEncounters",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "scheduledEncountersOfType",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "everScheduledEncountersOfType",
+      "items": "ProgramEncounter"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "observations",
+      "items": "Observation"
+    },
+    {
+      "class": "ProgramEnrolment",
+      "member": "programExitObservations",
+      "items": "Observation"
+    },
+    {
+      "class": "AbstractEncounter",
+      "member": "observations",
+      "items": "Observation"
+    },
+    {
+      "class": "AbstractEncounter",
+      "member": "cancelObservations",
+      "items": "Observation"
+    }
+  ]
+}
