@@ -10,6 +10,7 @@ specs/VISIT_SCHEDULE_RULE_SDD.md §2, §7.3).
 from __future__ import annotations
 
 import contextvars
+import difflib
 import logging
 import re
 from typing import Any
@@ -18,7 +19,16 @@ import esprima
 from esprima.error_handler import Error as EsprimaError
 
 from domain.rules.accessors import CONCEPT_ACCESSORS, ENCOUNTER_TYPE_ACCESSORS
-from domain.rules.prompts import ENTITY_PARAMS, current_form_value_method, entity_param_for_form_type
+from domain.rules.class_members import PROPERTY_KINDS, ClassMembers, load_class_members
+from domain.rules.js_classes import GETTER, STATIC, STATIC_FIELD
+from domain.rules.js_globals import ECMASCRIPT_GLOBALS, PLATFORM_GLOBALS
+from domain.rules.js_scopes import RULE_ARGUMENT, Binding, Scopes
+from domain.rules.prompts import (
+    ENTITY_PARAMS,
+    current_form_value_method,
+    entity_param_for_form_type,
+    known_entity_param,
+)
 from domain.rules.rule_spec import RuleKind, RuleResult, RuleSpec
 
 log = logging.getLogger(__name__)
@@ -27,6 +37,12 @@ log = logging.getLogger(__name__)
 OFF_BUNDLE_WARNING = "off-bundle"
 WRONG_FORM_TYPE_WARNING = "wrong form type"
 QUESTION_GROUP_WARNING = "question group read"
+PROPERTY_CALLED_WARNING = "property called as a function"
+UNKNOWN_METHOD_WARNING = "no such method"
+UNDECLARED_NAME_WARNING = "undeclared name"
+RUNNER_NAME_WARNING = "name from the rule runner"
+# Leading words of a soft warning: reported, never blocks the write.
+POSSIBLE_PROPERTY_CALL_WARNING = "possible property call"
 
 
 # ── Property keys whose Literal value is an encounter-type name ───────────────
@@ -255,14 +271,18 @@ def _check_parsed(tree: Any, arrow: Any, spec: RuleSpec) -> tuple[bool, list[str
         hard_warnings.append(f"{OFF_BUNDLE_WARNING} encounter types: {bad_encounters}")
     hard_warnings.extend(group_warnings)
     hard_warnings.extend(_check_receivers_and_arguments(tree, spec))
+    member_hard, member_soft = _check_member_calls(tree, arrow, spec)
+    hard_warnings.extend(member_hard)
+    undeclared_hard, undeclared_soft = _check_undeclared_names(tree, arrow)
+    hard_warnings.extend(undeclared_hard)
     hard_warnings.extend(_check_text_comparisons(tree, spec))
     hard_warnings.extend(_check_answer_grounding(tree, spec))
     hard_warnings.extend(_check_builder_entity_key(arrow, spec))
     hard_warnings.extend(_check_visit_reads_on_a_form_without_a_visit(tree, spec))
 
-    # Soft warnings (return-shape mismatches) — surface to the caller but
-    # do not block writes. See SDD §5.3.
-    soft_warnings = _check_return_shape(tree, spec)
+    # Soft warnings (return-shape mismatches, possible property calls) —
+    # surface to the caller but do not block writes. See SDD §5.3.
+    soft_warnings = [*_check_return_shape(tree, spec), *member_soft, *undeclared_soft]
 
     return (not hard_warnings), hard_warnings + soft_warnings
 
@@ -343,6 +363,501 @@ def _reads_current_form(call: Any) -> bool:
     return method in _CURRENT_FORM_RECORD_READS and _FORM in _call_receiver_kinds(call)
 
 
+def _check_member_calls(tree: Any, arrow: Any, spec: RuleSpec) -> tuple[list[str], list[str]]:
+    """Member calls a rule makes that throw when it runs, as (hard, soft)
+    warnings, from the avni-models / rules-config members `avni-rules-kb sync`
+    records.
+
+    Hard (blocks the write): the receiver's class is certain — the form's
+    record (`params.entity`), a rules-config object built with `new`, or what
+    a chain on one returns, followed through the declarations each name
+    resolves to — and the call is a property (`encounter.encounterDateTime()`,
+    `.when()`) or a method the class does not have
+    (`containsAnswerConditionName`).
+
+    Soft (reported, not blocking): the receiver's class cannot be told but it
+    may be a record, and the name is a record property that is a method on no
+    class or namespace (`visit => visit.encounterDateTime()`).
+
+    A call the rule guards cannot throw for the guarded reason and is not
+    reported: under `typeof x.m === "function"` not at all, under a
+    truthiness test of `x.m` (`if (x.m)`, `x.m && x.m()`) not as a missing
+    method (a property is truthy and still throws when called).
+    """
+    members = load_class_members()
+    if members is None:
+        return [], []
+    typer = _MemberTyper(tree, arrow, spec, members)
+    guards = _member_guards(tree)
+    hard: dict[str, None] = {}
+    soft: dict[str, None] = {}
+    for call in _iter_nodes(tree):
+        if getattr(call, "type", None) != "CallExpression":
+            continue
+        callee = getattr(call, "callee", None)
+        method = _method_name(call)
+        if method is None or getattr(callee, "computed", False):
+            continue
+        receiver = getattr(callee, "object", None)
+        guarded = guards.get(id(call), frozenset())
+        receiver_key = _expression_key(receiver)
+        if receiver_key is not None and (receiver_key, method, _CALLABLE) in guarded:
+            continue
+        receiver_class = typer.class_of(receiver)
+        if receiver_class is None:
+            if method in members.record_property_names and typer.may_be_a_record(receiver):
+                soft[_possible_property_call_warning(method)] = None
+            continue
+        if not members.is_known(receiver_class) or _wrong_record_warning(call, method) is not None:
+            continue
+        kind = members.kind(receiver_class, method)
+        if kind in PROPERTY_KINDS:
+            hard[_property_call_warning(method, receiver_class)] = None
+        elif kind in (STATIC, STATIC_FIELD) or (kind is None and not members.is_open(receiver_class)):
+            if receiver_key is not None and (receiver_key, method, _DEFINED) in guarded:
+                continue
+            hard[_unknown_method_warning(method, receiver_class, members)] = None
+    return list(hard), list(soft)
+
+
+def _check_undeclared_names(tree: Any, arrow: Any) -> tuple[list[str], list[str]]:
+    """Names a rule reads without declaring them, as (hard, soft) warnings.
+
+    Hard: a name that is no JavaScript or platform global and that the field
+    app neither sets as a global nor declares in its rule runner; reading it
+    throws a ReferenceError on any engine; this includes the rule runner's
+    own locals (`individual`, `entity`), which no engine shows a rule. Soft:
+    a library the rule runner imports (`_`, `moment`), which a rule may see
+    only if the library also set a global. A script without "use strict" is
+    judged the same way: the webapp's data entry app evaluates rules with a
+    direct `eval` inside its (always strict) modules, so a rule runs as strict
+    code there whatever it says, and neither an assignment nor a block
+    function creates a name. `typeof name` never throws and is not reported.
+    Skipped when the member list has no avni-client part.
+    """
+    members = load_class_members()
+    if members is None or not members.rule_runner_names:
+        return [], []
+    scopes = Scopes(tree, arrow)
+    known = ECMASCRIPT_GLOBALS | PLATFORM_GLOBALS | members.rule_scope_globals
+    hard: dict[str, None] = {}
+    soft: dict[str, None] = {}
+    for identifier in _free_identifiers(tree):
+        name = identifier.name
+        if name in known or scopes.binding_of(identifier) is not None:
+            continue
+        if name in members.rule_runner_names and name in _RUNNER_NAME_SOURCES:
+            soft[_runner_name_warning(name)] = None
+        else:
+            hard[_undeclared_name_warning(name)] = None
+    return list(hard), list(soft)
+
+
+
+def _free_identifiers(tree: Any) -> list[Any]:
+    """Identifiers in the script that read a variable: not property names,
+    object keys, labels or the operand of `typeof`."""
+    found: list[Any] = []
+    stack: list[tuple[Any, Any, str | None]] = [(tree, None, None)]
+    while stack:
+        node, parent, key = stack.pop()
+        if isinstance(node, list):
+            stack.extend((child, parent, key) for child in node)
+            continue
+        node_type = getattr(node, "type", None)
+        if node_type is None or node_type == "MetaProperty":
+            continue
+        if node_type == "Identifier":
+            if not _is_name_position(parent, key):
+                found.append(node)
+            continue
+        if node_type == "UnaryExpression" and node.operator == "typeof" and \
+                getattr(node.argument, "type", None) == "Identifier":
+            continue
+        for child_key, child in vars(node).items():
+            if child_key != "type" and (isinstance(child, list) or hasattr(child, "type")):
+                stack.append((child, node, child_key))
+    return found
+
+
+def _is_name_position(parent: Any, key: str | None) -> bool:
+    """Whether an Identifier at `parent.<key>` is a name, not a variable read."""
+    parent_type = getattr(parent, "type", None)
+    if key == "label":
+        return True
+    if key == "property" and parent_type == "MemberExpression":
+        return not parent.computed
+    if key == "key" and parent_type in ("Property", "MethodDefinition"):
+        return not parent.computed
+    return False
+
+
+# What to read instead of a name only the rule runner declares.
+_RUNNER_NAME_SOURCES: dict[str, str] = {
+    "_": "imports.lodash", "lodash": "imports.lodash", "moment": "imports.moment",
+    "rulesConfig": "imports.rulesConfig", "common": "imports.common", "motherCalculations": "imports.motherCalculations",
+}
+
+
+
+def _undeclared_name_warning(name: str) -> str:
+    return (
+        f"{UNDECLARED_NAME_WARNING}: {name!r} is not declared where the rule uses it and is not a global Avni "
+        f"sets, so the rule can throw a ReferenceError when it reaches it; fix the name if it is a typo, read the "
+        f"record from params.entity or a helper from imports, or declare it with let in a scope that covers every "
+        f"place it is used"
+    )
+
+
+def _runner_name_warning(name: str) -> str:
+    return (
+        f"{RUNNER_NAME_WARNING}: {name!r} is not declared in the rule; the field app's rule runner imports it, "
+        f"but a rule sees it only if the library also set a global, which the app's Hermes engine does not "
+        f"promise; use {_RUNNER_NAME_SOURCES[name]} instead"
+    )
+
+
+# What a guard shows about `x.m` where it holds: that it is a function
+# (`typeof x.m === "function"`), or only that it is truthy (`x.m`).
+_CALLABLE, _DEFINED = "callable", "defined"
+
+
+def _member_guards(tree: Any) -> dict[int, frozenset[tuple[str, str, str]]]:
+    """For each call under a guard, the (receiver, member, what) facts the
+    guards around it establish: a test's facts hold in an `if`'s or `?:`'s
+    consequent and on the right of `&&`; its negation's facts hold in the
+    alternate, on the right of `||`, and in the statements after an `if`
+    that leaves the block when the test is true
+    (`if (!x.m) return;` → `x.m` holds below)."""
+    found: dict[int, frozenset[tuple[str, str, str]]] = {}
+    stack: list[tuple[Any, frozenset[tuple[str, str, str]]]] = [(tree, frozenset())]
+    while stack:
+        node, facts = stack.pop()
+        if isinstance(node, list):
+            stack.extend((child, facts) for child in node)
+            continue
+        node_type = getattr(node, "type", None)
+        if node_type is None:
+            continue
+        if node_type == "CallExpression" and facts:
+            found[id(node)] = facts
+        guarded_child: dict[str, frozenset[tuple[str, str, str]]] = {}
+        if node_type in ("IfStatement", "ConditionalExpression"):
+            guarded_child["consequent"] = facts | _guard_facts(node.test)
+            guarded_child["alternate"] = facts | _negated_guard_facts(node.test)
+        elif node_type == "LogicalExpression" and node.operator == "&&":
+            guarded_child["right"] = facts | _guard_facts(node.left)
+        elif node_type == "LogicalExpression" and node.operator == "||":
+            guarded_child["right"] = facts | _negated_guard_facts(node.left)
+        for key, child in vars(node).items():
+            if key == "type" or not (isinstance(child, list) or hasattr(child, "type")):
+                continue
+            child_facts = guarded_child.get(key, facts)
+            if key in _STATEMENT_LIST_KEYS and isinstance(child, list):
+                for statement in child:
+                    stack.append((statement, child_facts))
+                    child_facts = child_facts | _exit_guard_facts(statement)
+                continue
+            stack.append((child, child_facts))
+    return found
+
+
+# Keys holding a list of statements run in order.
+_STATEMENT_LIST_KEYS = frozenset({"body", "consequent"})
+_EXIT_STATEMENTS = frozenset({"ReturnStatement", "ThrowStatement", "ContinueStatement", "BreakStatement"})
+
+
+def _exit_guard_facts(statement: Any) -> frozenset[tuple[str, str, str]]:
+    """What holds after `if (test) <leave>;` with no `else`: the negation of
+    the test, since the statements after it run only when the test is false."""
+    if getattr(statement, "type", None) != "IfStatement" or statement.alternate is not None:
+        return frozenset()
+    return _negated_guard_facts(statement.test) if _always_leaves(statement.consequent) else frozenset()
+
+
+def _always_leaves(statement: Any) -> bool:
+    statement_type = getattr(statement, "type", None)
+    if statement_type in _EXIT_STATEMENTS:
+        return True
+    return statement_type == "BlockStatement" and bool(statement.body) and _always_leaves(statement.body[-1])
+
+
+def _negated_guard_facts(test: Any) -> frozenset[tuple[str, str, str]]:
+    """What a test expression shows when it is false."""
+    test_type = getattr(test, "type", None)
+    if test_type == "UnaryExpression" and test.operator == "!":
+        return _guard_facts(test.argument)
+    if test_type == "LogicalExpression" and test.operator == "||":
+        return _negated_guard_facts(test.left) | _negated_guard_facts(test.right)
+    if test_type == "BinaryExpression" and test.operator in ("!==", "!="):
+        return _typeof_function_fact(test)
+    return frozenset()
+
+
+def _guard_facts(test: Any) -> frozenset[tuple[str, str, str]]:
+    """What a test expression shows when it is true."""
+    test_type = getattr(test, "type", None)
+    if test_type == "LogicalExpression" and test.operator == "&&":
+        return _guard_facts(test.left) | _guard_facts(test.right)
+    if test_type == "MemberExpression" and not test.computed:
+        key = _expression_key(test.object)
+        return frozenset({(key, test.property.name, _DEFINED)}) if key is not None else frozenset()
+    if test_type == "UnaryExpression" and test.operator == "!":
+        return _negated_guard_facts(test.argument)
+    if test_type == "BinaryExpression" and test.operator in ("===", "=="):
+        return _typeof_function_fact(test)
+    return frozenset()
+
+
+def _typeof_function_fact(test: Any) -> frozenset[tuple[str, str, str]]:
+    """The fact `typeof x.m` compared with "function" is about."""
+    for typeof, literal in ((test.left, test.right), (test.right, test.left)):
+        if (
+            getattr(typeof, "type", None) == "UnaryExpression" and typeof.operator == "typeof"
+            and getattr(literal, "type", None) == "Literal" and literal.value == "function"
+            and getattr(typeof.argument, "type", None) == "MemberExpression"
+            and not typeof.argument.computed
+        ):
+            key = _expression_key(typeof.argument.object)
+            if key is not None:
+                return frozenset({(key, typeof.argument.property.name, _CALLABLE)})
+    return frozenset()
+
+
+def _expression_key(node: Any) -> str | None:
+    """A name for a plain receiver (`pe`, `this.builder`, `params.entity`) so a
+    guard and a call on the same receiver can be matched; None otherwise."""
+    node_type = getattr(node, "type", None)
+    if node_type == "Identifier":
+        return node.name
+    if node_type == "ThisExpression":
+        return "this"
+    if node_type == "MemberExpression" and not node.computed:
+        base = _expression_key(node.object)
+        return f"{base}.{node.property.name}" if base is not None else None
+    return None
+
+
+def _property_call_warning(name: str, class_name: str) -> str:
+    return (
+        f"{PROPERTY_CALLED_WARNING}: {name!r} is a property of {class_name}, not a function, so calling it "
+        f"throws when the rule runs; read it as `.{name}` without ()"
+    )
+
+
+def _possible_property_call_warning(name: str) -> str:
+    return (
+        f"{POSSIBLE_PROPERTY_CALL_WARNING}: {name!r} is a property on every record that has it, not a "
+        f"function, so if this value is a record the call throws when the rule runs; read it as "
+        f"`.{name}` without ()"
+    )
+
+
+def _unknown_method_warning(name: str, class_name: str, members: ClassMembers) -> str:
+    close = difflib.get_close_matches(name, members.callable_names(class_name), n=1)
+    hint = f"; did you mean {close[0]!r}?" if close else ""
+    return f"{UNKNOWN_METHOD_WARNING}: {class_name} has no method {name!r}, so the rule throws when it runs{hint}"
+
+
+# The avni-models class `params.entity` holds for each entity variable name.
+_ENTITY_PARAM_CLASSES: dict[str, str] = {
+    "individual": "Individual",
+    "programEnrolment": "ProgramEnrolment",
+    "programEncounter": "ProgramEncounter",
+    "encounter": "Encounter",
+}
+# Record getters whose value is another record class, from the avni-models
+# schema; used only when the owner's class is already certain.
+_RECORD_GETTER_CLASSES: dict[str, str] = {
+    "individual": "Individual",
+    "programEnrolment": "ProgramEnrolment",
+    "concept": "Concept",
+}
+_RULE_ENTITY_PATH = ("params", "entity")
+_RULES_CONFIG_PATH = ("imports", "rulesConfig")
+# Values a rule builds itself; a name holding one is not a record.
+# A rule cannot construct a record, so anything it builds with `new` is its own.
+_OWN_VALUE_TYPES: frozenset[str] = frozenset({
+    "ObjectExpression", "ArrowFunctionExpression", "FunctionExpression", "ClassExpression",
+    "Literal", "TemplateLiteral", "ArrayExpression", "NewExpression",
+})
+
+
+class _MemberTyper:
+    """The class of an expression in a rule, only when it is certain.
+
+    Every name resolves through `js_scopes` to the one declaration it means;
+    a declaration gives its class only when it has a single value that is
+    never reassigned. A name's spelling never gives a class, so a parameter
+    or a local called `individual` is untyped unless its value is typed.
+    """
+
+    def __init__(self, tree: Any, arrow: Any, spec: RuleSpec, members: ClassMembers) -> None:
+        self._members = members
+        self._scopes = Scopes(tree, arrow)
+        entity_param = known_entity_param(spec.form_type)
+        self._form_class = _ENTITY_PARAM_CLASSES.get(entity_param) if entity_param else None
+        self._resolving: set[int] = set()
+
+    def class_of(self, node: Any) -> str | None:
+        node_type = getattr(node, "type", None)
+        path = self.rule_argument_path(node) if node_type in ("Identifier", "MemberExpression") else None
+        if path is not None and (path[:2] == _RULE_ENTITY_PATH or (len(path) >= 2 and path[0] == "imports")):
+            # `params.entity` or an `imports` value (`imports.common`), or a
+            # key path below one however it was unpacked
+            # (`const {entity: {programEnrolment}} = params`).
+            owner = self._form_class if path[0] == "params" else self._members.imports_class(path[1])
+            for key in path[2:]:
+                owner = self._member_class(owner, key)
+            return owner
+        if node_type == "Identifier":
+            return self._binding_class(self._scopes.binding_of(node))
+        if node_type == "MemberExpression" and not getattr(node, "computed", False):
+            prop = getattr(getattr(node, "property", None), "name", None)
+            return self._member_class(self.class_of(node.object), prop)
+        if node_type == "CallExpression":
+            method = None if getattr(node.callee, "computed", False) else _method_name(node)
+            owner = self.class_of(node.callee.object) if method else None
+            return self._members.result_class(owner, method) if owner else None
+        if node_type == "NewExpression":
+            export = self._rules_config_export(getattr(node, "callee", None))
+            return self._members.rules_config_class(export) if export else None
+        return None
+
+    def rule_argument_path(self, node: Any) -> tuple[str, ...] | None:
+        """Key path of `node` below the rule argument (`params.entity` →
+        ("params", "entity")), or None when it does not come from it."""
+        node_type = getattr(node, "type", None)
+        if node_type == "MemberExpression" and not getattr(node, "computed", False):
+            base = self.rule_argument_path(node.object)
+            prop = getattr(getattr(node, "property", None), "name", None)
+            return base + (prop,) if base is not None and prop else None
+        if node_type != "Identifier":
+            return None
+        binding = self._scopes.binding_of(node)
+        source = binding.single_source if binding is not None else None
+        if source is None or source[1] is None or id(binding) in self._resolving:
+            return None
+        value, path = source
+        if value is RULE_ARGUMENT:
+            return path
+        self._resolving.add(id(binding))
+        try:
+            base = self.rule_argument_path(value)
+        finally:
+            self._resolving.discard(id(binding))
+        return base + path if base is not None else None
+
+    def may_be_a_record(self, receiver: Any) -> bool:
+        """False when the receiver is, or is a property path on, something
+        that cannot be a record: a value the rule builds, a function or class
+        it declares, `imports.*`, `params.*` other than `params.entity`, or a
+        global."""
+        path = self.rule_argument_path(receiver)
+        if path is not None:
+            return path[:2] == _RULE_ENTITY_PATH
+        root = receiver
+        while getattr(root, "type", None) == "MemberExpression":
+            root = root.object
+        root_type = getattr(root, "type", None)
+        if root_type == "LogicalExpression":
+            return self.may_be_a_record(root.left) or self.may_be_a_record(root.right)
+        if root_type == "ConditionalExpression":
+            return self.may_be_a_record(root.consequent) or self.may_be_a_record(root.alternate)
+        if root_type == "CallExpression":
+            # A call's result is judged by what it is called on:
+            # `programEnrolment.getEncounters()` may give records,
+            # `imports.moment(date)` and a global `_.chain(list)` do not.
+            callee = getattr(root, "callee", None)
+            target = callee.object if getattr(callee, "type", None) == "MemberExpression" else callee
+            return self.may_be_a_record(target)
+        if root_type != "Identifier":
+            return False
+        binding = self._scopes.binding_of(root)
+        if binding is None or binding.kind in ("function", "class"):
+            return False
+        if id(binding) in self._resolving:
+            # A declaration that reads itself (`var x = x.y`) holds nothing certain.
+            return True
+        self._resolving.add(id(binding))
+        try:
+            # Every value the name is ever given, declared or assigned later.
+            values = [*binding.sources, *binding.assignments]
+            return not all(self._is_own_source(value, path) for value, path in values)
+        finally:
+            self._resolving.discard(id(binding))
+
+    def _binding_class(self, binding: Binding | None) -> str | None:
+        source = binding.single_source if binding is not None else None
+        if source is None or source[1] is None or source[0] is RULE_ARGUMENT or id(binding) in self._resolving:
+            return None
+        value, path = source
+        self._resolving.add(id(binding))
+        try:
+            owner = self.class_of(value)
+        finally:
+            self._resolving.discard(id(binding))
+        for key in path:
+            owner = self._member_class(owner, key)
+        return owner
+
+    def _member_class(self, owner: str | None, prop: str | None) -> str | None:
+        if owner is None or prop is None:
+            return None
+        returned = self._members.result_class(owner, prop)
+        if returned is not None:
+            return returned
+        if prop in _RECORD_GETTER_CLASSES and self._members.kind(owner, prop) == GETTER:
+            return _RECORD_GETTER_CLASSES[prop]
+        return None
+
+    def _rules_config_export(self, callee: Any) -> str | None:
+        path = self.rule_argument_path(callee)
+        if path is not None:
+            return path[2] if len(path) == 3 and path[:2] == _RULES_CONFIG_PATH else None
+        # A bare `new RuleCondition(...)` with no declaration is the runtime's global class.
+        if getattr(callee, "type", None) == "Identifier" and self._scopes.binding_of(callee) is None:
+            return _rules_config_class_name(callee)
+        return None
+
+    def _is_own_source(self, value: Any, path: tuple[str, ...] | None) -> bool:
+        """Whether the part `path` of `value` is the rule's own value; a key
+        of an object literal is judged by that key's value, and an element of
+        a literal the pattern cannot name is taken as possibly a record."""
+        value_type = getattr(value, "type", None)
+        if value_type not in ("ObjectExpression", "ArrayExpression") or path == ():
+            return self._is_own_value(value)
+        if value_type == "ArrayExpression" or path is None:
+            return False
+        entry = next(
+            (prop for prop in value.properties or []
+             if getattr(prop, "type", None) == "Property" and _property_key_name(prop) == path[0]),
+            None,
+        )
+        return entry is not None and self._is_own_source(entry.value, path[1:])
+
+    def _is_own_value(self, value: Any) -> bool:
+        if value is None or value is RULE_ARGUMENT:
+            return False
+        value_type = getattr(value, "type", None)
+        if value_type in _OWN_VALUE_TYPES:
+            return True
+        return not self.may_be_a_record(value) if value_type in ("Identifier", "MemberExpression") else False
+
+
+def _wrong_record_warning(call: Any, method: str | None) -> str | None:
+    """The warning for a method called on the individual that exists only on
+    the programme enrolment, or the other way round; None otherwise. The
+    member-call check leaves these calls to this one, so a rule gets one
+    warning naming the right record, not a second with a look-alike name."""
+    kinds = _call_receiver_kinds(call)
+    if _is_individual(kinds) and method in _ENROLMENT_ONLY_METHODS:
+        return f"{OFF_BUNDLE_WARNING} method: {method} exists only on the programme enrolment, not on the individual"
+    if _is_enrolment(kinds) and method in _INDIVIDUAL_ONLY_METHODS:
+        return f"{OFF_BUNDLE_WARNING} method: {method} exists only on the individual, not on the programme enrolment"
+    return None
+
+
 def _check_receivers_and_arguments(tree: Any, spec: RuleSpec) -> list[str]:
     """Hard checks that a method exists on the record it is called on, takes
     the arguments given, and that a group argument is not silently ignored."""
@@ -351,10 +866,9 @@ def _check_receivers_and_arguments(tree: Any, spec: RuleSpec) -> list[str]:
         method = _method_name(call)
         args = getattr(call, "arguments", None) or []
         kinds = _call_receiver_kinds(call)
-        if _is_individual(kinds) and method in _ENROLMENT_ONLY_METHODS:
-            warnings.append(f"{OFF_BUNDLE_WARNING} method: {method} exists only on the programme enrolment, not on the individual")
-        elif _is_enrolment(kinds) and method in _INDIVIDUAL_ONLY_METHODS:
-            warnings.append(f"{OFF_BUNDLE_WARNING} method: {method} exists only on the individual, not on the programme enrolment")
+        wrong_record = _wrong_record_warning(call, method)
+        if wrong_record is not None:
+            warnings.append(wrong_record)
         elif _is_individual(kinds) and method in _ENROLMENT_ONLY_GROUP_METHODS and len(args) > 2:
             warnings.append(
                 f"{QUESTION_GROUP_WARNING}: individual.{method} ignores a question group argument; read the "
@@ -841,7 +1355,7 @@ def _collect_property(prop: Any, encounter_types: set[str]) -> None:
     value = getattr(prop, "value", None)
     if key is None or value is None:
         return
-    key_name = _property_key_name(key)
+    key_name = _key_node_name(key)
     if key_name not in _ENCOUNTER_TYPE_PROPERTY_KEYS:
         return
     if getattr(value, "type", None) != "Literal":
@@ -851,7 +1365,8 @@ def _collect_property(prop: Any, encounter_types: set[str]) -> None:
         encounter_types.add(str_value)
 
 
-def _property_key_name(key: Any) -> str | None:
+def _key_node_name(key: Any) -> str | None:
+    """Name of a property key node written as an identifier or a string."""
     key_type = getattr(key, "type", None)
     if key_type == "Identifier":
         return getattr(key, "name", None)
@@ -1121,12 +1636,12 @@ def _check_edit_form_shape(returns: list[Any]) -> list[str]:
         if arg is None or getattr(arg, "type", None) != "ObjectExpression":
             continue
         for prop in (getattr(arg, "properties", None) or []):
-            key_name = _property_key_name(getattr(prop, "key", None))
+            key_name = _key_node_name(getattr(prop, "key", None))
             value = getattr(prop, "value", None)
             if key_name == "eligible":
                 if getattr(value, "type", None) == "ObjectExpression":
                     for inner in (getattr(value, "properties", None) or []):
-                        if _property_key_name(getattr(inner, "key", None)) == "value":
+                        if _key_node_name(getattr(inner, "key", None)) == "value":
                             has_preferred = True
                             break
                 elif getattr(value, "type", None) == "Literal" and isinstance(
@@ -1462,7 +1977,7 @@ def _check_decision_shape(returns: list[Any], tree: Any) -> list[str]:
                 if name in _DECISION_ARRAY_KEYS:
                     touched.add(name)
         elif node_type == "Property":
-            key_name = _property_key_name(getattr(node, "key", None))
+            key_name = _key_node_name(getattr(node, "key", None))
             if key_name in _DECISION_ARRAY_KEYS:
                 touched.add(key_name)
 

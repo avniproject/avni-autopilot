@@ -335,6 +335,14 @@ class KnowledgeBase:
         ]
         missing = [e for e in all_entries
                    if cache.get(e.key, {}).get("hash") != _content_hash(e.embedding_text())]
+        # Vectors of entries no longer in the catalog (a row a sync removed);
+        # dropping them needs no embedding call.
+        live_keys = {e.key for e in all_entries}
+        orphaned = [key for key in cache if key not in live_keys]
+        for key in orphaned:
+            del cache[key]
+        if orphaned:
+            log.info(f"KB cache: dropped {len(orphaned)} vector(s) of entries no longer in the catalog")
 
         if missing:
             log.info(f"KB cache rebuild: {len(missing)} of {len(all_entries)} entries")
@@ -346,6 +354,7 @@ class KnowledgeBase:
                     "hash": _content_hash(entry.embedding_text()),
                     "vector": vec,
                 }
+        if missing or orphaned:
             self._write_cache(cache)
 
         self._catalog_vectors = {

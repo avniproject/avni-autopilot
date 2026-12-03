@@ -89,6 +89,7 @@ jobs:
               --exclude='__pycache__' \
               --exclude='*.pyc' \
               --exclude='.pytest_cache' \
+              --exclude='node_modules' \
               --exclude='logs' \
               --exclude='resources/input' \
               --exclude='resources/output' \
@@ -104,7 +105,7 @@ jobs:
 
   test:
     docker:
-      - image: cimg/python:3.11.9
+      - image: cimg/python:3.11.9-node
     steps:
       - checkout
 
@@ -120,7 +121,9 @@ jobs:
 
       - run:
           name: Install dependencies
-          command: uv sync --extra dev
+          command: |
+            uv sync --extra dev
+            npm ci --prefix src/domain/rules/js_reader
 
       - run:
           name: Run tests

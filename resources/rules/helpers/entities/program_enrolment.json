@@ -1,462 +1,511 @@
 [
   {
     "name": "ProgramEnrolment.addApprovalDescendantsWithLatestStatus",
+    "kind": "method",
     "signature": "programEnrolment.addApprovalDescendantsWithLatestStatus(approvalStatus_status, list)",
     "use_when": "Eligibility or validation rule needs to collect all approval statuses for encounters and checklists.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.addChecklist",
+    "kind": "method",
     "signature": "programEnrolment.addChecklist(checklist)",
     "use_when": "Internal mutation \u2014 replaces checklist with matching UUID in the list; rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.addEncounter",
+    "kind": "method",
     "signature": "programEnrolment.addEncounter(programEncounter)",
     "use_when": "Internal mutation \u2014 appends a programme encounter if UUID is not already present; rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.addEncounters",
+    "kind": "method",
     "signature": "programEnrolment.addEncounters(...programEncounters)",
     "use_when": "Internal mutation \u2014 appends multiple programme encounters; rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.addObservation",
+    "kind": "method",
     "signature": "programEnrolment.addObservation(observation)",
     "use_when": "Internal mutation \u2014 appends an observation to enrolment observations; rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.allEncounterTypes",
+    "kind": "method",
     "signature": "programEnrolment.allEncounterTypes()",
     "use_when": "Returns deduplicated list of all encounter types in enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.approvalStatuses",
-    "signature": "programEnrolment.approvalStatuses()",
+    "kind": "getter",
+    "signature": "programEnrolment.approvalStatuses",
     "use_when": "Eligibility or validation rule retrieves all approval status records for enrolment.",
     "example_snippet": ""
   },
   {
-    "name": "ProgramEnrolment.associateChild",
-    "signature": "programEnrolment.associateChild(child, childEntityClass, childResource, entityService)",
-    "use_when": "Internal framework plumbing \u2014 associates child entities (encounters, checklists, approvals) to parent enrolment.",
-    "example_snippet": ""
-  },
-  {
     "name": "ProgramEnrolment.checklists",
-    "signature": "programEnrolment.checklists()",
+    "kind": "getter",
+    "signature": "programEnrolment.checklists",
     "use_when": "Returns all non-voided checklists for the enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.cloneForEdit",
+    "kind": "method",
     "signature": "programEnrolment.cloneForEdit()",
     "use_when": "Internal serialization \u2014 creates edit-ready copy with cloned checklists and locations; framework use.",
     "example_snippet": ""
   },
   {
-    "name": "ProgramEnrolment.createEmptyInstance",
-    "signature": "programEnrolment.createEmptyInstance({individual, program} = {})",
-    "use_when": "Internal factory \u2014 creates new enrolment instance with empty collections and UUID; framework use.",
-    "example_snippet": ""
-  },
-  {
     "name": "ProgramEnrolment.createdBy",
-    "signature": "programEnrolment.createdBy()",
+    "kind": "getter",
+    "signature": "programEnrolment.createdBy",
     "use_when": "Returns username of the user who created enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.createdByUUID",
-    "signature": "programEnrolment.createdByUUID()",
+    "kind": "getter",
+    "signature": "programEnrolment.createdByUUID",
     "use_when": "Returns UUID of the user who created enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.encounters",
-    "signature": "programEnrolment.encounters()",
+    "kind": "getter",
+    "signature": "programEnrolment.encounters",
     "use_when": "Returns all non-voided programme encounters in enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.enrolmentDateTime",
-    "signature": "programEnrolment.enrolmentDateTime()",
+    "kind": "getter",
+    "signature": "programEnrolment.enrolmentDateTime",
     "use_when": "Returns enrolment start date-time for schedule, eligibility, or validation rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.enrolmentLocation",
-    "signature": "programEnrolment.enrolmentLocation()",
+    "kind": "getter",
+    "signature": "programEnrolment.enrolmentLocation",
     "use_when": "Returns Point location where enrolment was registered.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.everScheduledEncounters",
+    "kind": "method",
     "signature": "programEnrolment.everScheduledEncounters()",
     "use_when": "Returns all encounters scheduled (have earliestVisitDateTime) and not cancelled.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.everScheduledEncountersOfType",
+    "kind": "method",
     "signature": "programEnrolment.everScheduledEncountersOfType(encounterTypeName)",
     "use_when": "Returns ever-scheduled encounters matching the specified encounter type name.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.exitLocation",
-    "signature": "programEnrolment.exitLocation()",
+    "kind": "getter",
+    "signature": "programEnrolment.exitLocation",
     "use_when": "Returns Point location where enrolment was exited.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findEncounter",
+    "kind": "method",
     "signature": "programEnrolment.findEncounter(encounterTypeName, encounterName)",
     "use_when": "Returns encounter by type name and encounter name; validation or summary rule use.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findExitObservation",
+    "kind": "method",
     "signature": "programEnrolment.findExitObservation(conceptNameOrUuid)",
     "use_when": "Retrieve a program exit observation by concept name or UUID to check exit conditions.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findGroupedObservation",
+    "kind": "method",
     "signature": "programEnrolment.findGroupedObservation(parentConceptNameOrUuid)",
     "use_when": "Extract grouped child observations within a parent concept for multi-part eligibility checks.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLastEncounterOfType",
+    "kind": "method",
     "signature": "programEnrolment.findLastEncounterOfType(currentEncounter, encounterTypes = [])",
     "use_when": "Locate the most recent encounter before current to reference prior visit data in rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLatestObservationFromEncounters",
+    "kind": "method",
     "signature": "programEnrolment.findLatestObservationFromEncounters(conceptNameOrUuid, currentEncounter, checkInEnrolment = false)",
     "use_when": "Retrieve the latest observation value across enrolment and current encounter for comparisons.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLatestObservationFromPreviousEncounters",
+    "kind": "method",
     "signature": "programEnrolment.findLatestObservationFromPreviousEncounters(conceptNameOrUuid, currentEncounter, parentConceptNameOrUuid)",
     "use_when": "Get the most recent observation from past encounters, optionally within grouped concepts.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLatestObservationInEntireEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.findLatestObservationInEntireEnrolment(conceptNameOrUuid, currentEncounter)",
     "use_when": "Fetch the most recent observation across all enrolment encounters, including current.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLatestPreviousEncounterWithObservationForConcept",
+    "kind": "method",
     "signature": "programEnrolment.findLatestPreviousEncounterWithObservationForConcept(currentEncounter, conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Find the most recent prior encounter containing a specific concept observation.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findLatestPreviousEncounterWithValueForConcept",
+    "kind": "method",
     "signature": "programEnrolment.findLatestPreviousEncounterWithValueForConcept(currentEncounter, conceptNameOrUuid, valueConceptName)",
     "use_when": "Locate the latest prior encounter with a specific observation answer concept value.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findMediaObservations",
+    "kind": "method",
     "signature": "programEnrolment.findMediaObservations()",
     "use_when": "Collect all media observations from enrolment and exit data \u2014 internal mutation, rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findNthLastEncounterOfType",
+    "kind": "method",
     "signature": "programEnrolment.findNthLastEncounterOfType(currentEncounter, encounterTypes = [], n = 0)",
     "use_when": "Retrieve the Nth previous encounter of a given type for multi-step historical analysis.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findObservation",
+    "kind": "method",
     "signature": "programEnrolment.findObservation(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Retrieve an observation by concept name or UUID, optionally nested under a parent concept.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findObservationInEntireEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.findObservationInEntireEnrolment(conceptNameOrUuid, currentEncounter, latest = false, parentConceptNameOrUuid)",
     "use_when": "Search for observations across all enrolment encounters, optionally returning the latest match.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findObservationInLastEncounter",
+    "kind": "method",
     "signature": "programEnrolment.findObservationInLastEncounter(conceptNameOrUuid, currentEncounter, parentConceptNameOrUuid)",
     "use_when": "Fetch an observation from the most recent encounter of the same type.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.findObservationValueInEntireEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.findObservationValueInEntireEnrolment(conceptNameOrUuid, checkInEnrolment)",
     "use_when": "Return readable observation value and date from entire enrolment history, defaulting to enrolment date.",
     "example_snippet": ""
   },
   {
-    "name": "ProgramEnrolment.fromResource",
-    "signature": "programEnrolment.fromResource(resource, entityService)",
-    "use_when": "Deserialize a program enrolment from REST resource with linked program and individual \u2014 internal framework method.",
-    "example_snippet": ""
-  },
-  {
     "name": "ProgramEnrolment.getAllScheduledVisits",
+    "kind": "method",
     "signature": "programEnrolment.getAllScheduledVisits(currentEncounter)",
     "use_when": "Return upcoming scheduled encounters excluding current, formatted for visit schedule rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getChecklists",
+    "kind": "method",
     "signature": "programEnrolment.getChecklists()",
     "use_when": "Retrieve enrolment checklists for summary or validation \u2014 internal framework accessor.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getEncounters",
+    "kind": "method",
     "signature": "programEnrolment.getEncounters(removeCancelledEncounters)",
     "use_when": "All encounters in this enrolment. Pass `true` to include voided/cancelled.",
     "example_snippet": "const encs = programEnrolment.getEncounters(true);"
   },
   {
     "name": "ProgramEnrolment.getEncountersOfType",
+    "kind": "method",
     "signature": "programEnrolment.getEncountersOfType(encounterTypeName, removeCancelledEncounters)",
     "use_when": "All encounters of the given encounter-type name in this enrolment.",
     "example_snippet": "const followups = programEnrolment.getEncountersOfType('Followup');"
   },
   {
     "name": "ProgramEnrolment.getEntityTypeName",
+    "kind": "method",
     "signature": "programEnrolment.getEntityTypeName()",
     "use_when": "Return the program name as the entity type identifier \u2014 internal framework accessor.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getName",
+    "kind": "method",
     "signature": "programEnrolment.getName()",
     "use_when": "Return literal 'ProgramEnrolment' string \u2014 internal framework identifier.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getObservationReadableValue",
+    "kind": "method",
     "signature": "programEnrolment.getObservationReadableValue(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Retrieve the human-readable value of an observation by concept name or UUID.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getObservationReadableValueInEntireEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.getObservationReadableValueInEntireEnrolment(conceptNameOrUuid, programEncounter)",
     "use_when": "Read the human-readable observed value of a concept across the whole enrolment.",
     "example_snippet": "const result = programEnrolment.getObservationReadableValueInEntireEnrolment('Electrophoresis result');"
   },
   {
     "name": "ProgramEnrolment.getObservationValue",
+    "kind": "method",
     "signature": "programEnrolment.getObservationValue(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Retrieve a single observation value for a concept during eligibility or summary rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getObservationsForConceptName",
+    "kind": "method",
     "signature": "programEnrolment.getObservationsForConceptName(conceptNameOrUuid)",
     "use_when": "Collect all observation values and timestamps for a concept across all encounters.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.getSchemaName",
+    "kind": "method",
     "signature": "programEnrolment.getSchemaName()",
     "use_when": "Internal schema lookup\u2014rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.hasAnyOfEncounterTypes",
+    "kind": "method",
     "signature": "programEnrolment.hasAnyOfEncounterTypes(encounterTypeNames = [])",
     "use_when": "Check if enrolment contains encounters matching any supplied encounter type names.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.hasChecklist",
-    "signature": "programEnrolment.hasChecklist()",
+    "kind": "getter",
+    "signature": "programEnrolment.hasChecklist",
     "use_when": "Determine if this enrolment has associated checklists for eligibility or summary.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.hasCompletedEncounterOfType",
+    "kind": "method",
     "signature": "programEnrolment.hasCompletedEncounterOfType(encounterTypeName)",
     "use_when": "True when an encounter of the given type has been completed (has `encounterDateTime`).",
     "example_snippet": "if (!programEnrolment.hasCompletedEncounterOfType('Baseline')) { /* schedule it */ }"
   },
   {
     "name": "ProgramEnrolment.hasEncounter",
+    "kind": "method",
     "signature": "programEnrolment.hasEncounter(encounterTypeName, encounterName)",
     "use_when": "True when an encounter of the given name exists in this enrolment.",
     "example_snippet": "if (programEnrolment.hasEncounter('SCD Followup Jan 2024')) { return scheduleBuilder.getAll(); }"
   },
   {
     "name": "ProgramEnrolment.hasEncounterOfType",
+    "kind": "method",
     "signature": "programEnrolment.hasEncounterOfType(encounterTypeName)",
     "use_when": "Verify that a specific encounter type exists within the enrolment.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.hasEncounterWithObservationValueAfterDate",
+    "kind": "method",
     "signature": "programEnrolment.hasEncounterWithObservationValueAfterDate(encounterTypeName, afterDate, conceptNameOrUuid, value)",
     "use_when": "Check if encounter of type with matching observation value exists after a given date.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.hasObservation",
+    "kind": "method",
     "signature": "programEnrolment.hasObservation(conceptNameOrUuid)",
     "use_when": "Verify an observation exists for a concept during eligibility or validation rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.individual",
-    "signature": "programEnrolment.individual()",
+    "kind": "getter",
+    "signature": "programEnrolment.individual",
     "use_when": "Access the enrolled individual entity for attribute or decision lookups.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.isActive",
-    "signature": "programEnrolment.isActive()",
+    "kind": "getter",
+    "signature": "programEnrolment.isActive",
     "use_when": "Returns true when enrolment has no exit date for active eligibility checks.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.isRejectedEntity",
+    "kind": "method",
     "signature": "programEnrolment.isRejectedEntity()",
     "use_when": "Returns true when latest approval status is rejected\u2014use in eligibility rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.lastFulfilledEncounter",
+    "kind": "method",
     "signature": "programEnrolment.lastFulfilledEncounter(...encounterTypeNames)",
     "use_when": "Retrieve the most recent encounter, optionally filtered by encounter type names.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.lastModifiedBy",
-    "signature": "programEnrolment.lastModifiedBy()",
+    "kind": "getter",
+    "signature": "programEnrolment.lastModifiedBy",
     "use_when": "Internal audit property\u2014rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.lastModifiedByUUID",
-    "signature": "programEnrolment.lastModifiedByUUID()",
+    "kind": "getter",
+    "signature": "programEnrolment.lastModifiedByUUID",
     "use_when": "Internal audit property\u2014rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.latestEntityApprovalStatus",
-    "signature": "programEnrolment.latestEntityApprovalStatus()",
+    "kind": "getter",
+    "signature": "programEnrolment.latestEntityApprovalStatus",
     "use_when": "Fetch the newest approval status record by timestamp for review checks.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.nonVoidedEncounters",
+    "kind": "method",
     "signature": "programEnrolment.nonVoidedEncounters()",
     "use_when": "Filter to active (non-voided) encounters for rule logic and eligibility.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.numberOfEncountersOfType",
+    "kind": "method",
     "signature": "programEnrolment.numberOfEncountersOfType(encounterTypeName)",
     "use_when": "Count non-voided encounters of a specific type for frequency or schedule rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.observationExistsInEntireEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.observationExistsInEntireEnrolment(conceptNameOrUuid, currentEncounter)",
     "use_when": "Check if observation exists anywhere in enrolment, excluding current encounter.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.observations",
-    "signature": "programEnrolment.observations()",
+    "kind": "getter",
+    "signature": "programEnrolment.observations",
     "use_when": "Internal entity list conversion\u2014rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.program",
-    "signature": "programEnrolment.program()",
+    "kind": "getter",
+    "signature": "programEnrolment.program",
     "use_when": "Access the enrolled program entity for program-level rules or metadata.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.programExitDateTime",
-    "signature": "programEnrolment.programExitDateTime()",
+    "kind": "getter",
+    "signature": "programEnrolment.programExitDateTime",
     "use_when": "Eligibility or summary rules check whether a beneficiary has exited a program.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.programExitObservations",
-    "signature": "programEnrolment.programExitObservations()",
+    "kind": "getter",
+    "signature": "programEnrolment.programExitObservations",
     "use_when": "Validation or summary rules access observations recorded at program exit.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.replaceMediaObservation",
+    "kind": "method",
     "signature": "programEnrolment.replaceMediaObservation(originalValue, newValue, conceptUUID)",
     "use_when": "Internal mutation for media observation updates \u2014 rarely called directly from rules.",
     "example_snippet": ""
   },
   {
-    "name": "ProgramEnrolment.replaceObservation",
-    "signature": "programEnrolment.replaceObservation(originalValue, newValue)",
-    "use_when": "Internal mutation updating observations in both enrolment and exit stages \u2014 framework use.",
-    "example_snippet": ""
-  },
-  {
     "name": "ProgramEnrolment.scheduledEncounters",
+    "kind": "method",
     "signature": "programEnrolment.scheduledEncounters()",
     "use_when": "Visit schedule rules retrieve pending encounters without completion or cancellation dates.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.scheduledEncountersOfType",
+    "kind": "method",
     "signature": "programEnrolment.scheduledEncountersOfType(encounterTypeName)",
     "use_when": "Encounters of the given type that are scheduled but not yet completed.",
     "example_snippet": "const pending = programEnrolment.scheduledEncountersOfType('Followup');"
   },
   {
     "name": "ProgramEnrolment.setLatestEntityApprovalStatus",
+    "kind": "method",
     "signature": "programEnrolment.setLatestEntityApprovalStatus(entityApprovalStatus)",
     "use_when": "Internal mutation recording approval status \u2014 framework plumbing, not rule-facing.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.toJSON",
+    "kind": "method",
     "signature": "programEnrolment.toJSON()",
     "use_when": "Serialization for internal storage \u2014 framework use, not called from rule logic.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.toResource",
-    "signature": "programEnrolment.toResource()",
+    "kind": "getter",
+    "signature": "programEnrolment.toResource",
     "use_when": "Serialization for API/network transport \u2014 framework use, not called from rules.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.updateAudit",
+    "kind": "method",
     "signature": "programEnrolment.updateAudit(userInfo, isNew)",
     "use_when": "Internal mutation stamping audit fields \u2014 framework plumbing, not rule-facing.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.validateEnrolment",
+    "kind": "method",
     "signature": "programEnrolment.validateEnrolment()",
     "use_when": "Returns validation errors if enrolment date is empty, invalid, before registration, or future.",
     "example_snippet": ""
   },
   {
     "name": "ProgramEnrolment.validateExit",
+    "kind": "method",
     "signature": "programEnrolment.validateExit()",
     "use_when": "Returns validation errors if exit date is empty, invalid, before enrolment, or future.",
     "example_snippet": ""

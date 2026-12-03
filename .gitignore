@@ -40,3 +40,6 @@ logs/
 
 # Input requirements to claude
 requirements
+
+log/
+node_modules/

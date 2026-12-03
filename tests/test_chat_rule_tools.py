@@ -198,6 +198,22 @@ def test_rule_that_also_reads_a_field_not_on_the_form_is_not_regenerated(
     assert any(w.startswith("off-bundle concept names") for w in result["warnings"])
 
 
+def test_rule_that_also_calls_a_property_is_regenerated_with_both_reasons(
+    monkeypatch: pytest.MonkeyPatch, rule_config: dict,
+) -> None:
+    wrong_type_and_call = _WRONG_FORM_TYPE_JS.replace(
+        "  return statusBuilder.build();", "  encounter.encounterDateTime();\n  return statusBuilder.build();",
+    )
+    specs = _stub_generator_sequence(monkeypatch, wrong_type_and_call, _GENERAL_VISIT_JS)
+
+    result = _field_rule(rule_config)
+
+    assert result["status"] == "suggested"
+    assert len(specs) == 2
+    assert "wrong form type" in specs[1][0].intent
+    assert "'encounterDateTime' is a property of Encounter" in specs[1][0].intent
+
+
 _REGISTRATION_CONTEXT = {
     **_CONTEXT,
     "form_type": "IndividualProfile",

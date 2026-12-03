@@ -11,11 +11,13 @@ until the end of the reply. A block counts as rule code when its language is
 a JavaScript dialect; when it is untagged, plain text or markdown and its
 code mentions Avni rule names; or, in any other language (diff, json, an
 unknown tag), when it reads like a full rule. A JSON or Python block that only
-mentions a rule name is left alone.
+mentions a rule name is left alone, and so is an untagged block that is a
+JSON document (a tool result shown as is).
 """
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -142,6 +144,16 @@ def _is_valid_info(fence: str, info: str) -> bool:
 def _is_rule_code(language: str, code: str) -> bool:
     if language in _RULE_LANGUAGES:
         return True
-    if language in _PLAIN_LANGUAGES:
+    if language in _PLAIN_LANGUAGES and not _is_json(code):
         return any(marker in code for marker in _RULE_MARKERS)
     return _FULL_RULE_RE.search(code) is not None
+
+
+def _is_json(code: str) -> bool:
+    """Whether an untagged block is a JSON document (a tool result shown as
+    is), which only mentions rule names in its text."""
+    try:
+        json.loads(code)
+    except ValueError:
+        return False
+    return True

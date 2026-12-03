@@ -1,0 +1,9 @@
+{
+  "name": "avni-autopilot-js-reader",
+  "private": true,
+  "description": "Parses avni-models and rules-config sources for `avni-rules-kb sync`.",
+  "type": "module",
+  "dependencies": {
+    "@babel/parser": "7.29.14"
+  }
+}

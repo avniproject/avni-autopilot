@@ -2,6 +2,7 @@
 
 deps:
 	uv sync
+	npm ci --prefix src/domain/rules/js_reader
 
 lint:
 	uv run ruff format
@@ -20,6 +21,7 @@ build-and-deploy-to-staging:
 		--exclude='__pycache__' \
 		--exclude='*.pyc' \
 		--exclude='.pytest_cache' \
+		--exclude='node_modules' \
 		--exclude='logs' \
 		--exclude='resources/input' \
 		--exclude='resources/output' \

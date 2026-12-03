@@ -96,6 +96,11 @@ def entity_param_for_form_type(form_type: str) -> str:
     return _FORM_TYPE_TO_ENTITY_PARAM.get(form_type, "individual")
 
 
+def known_entity_param(form_type: str) -> str | None:
+    """The `params.entity` variable name for a formType whose record is known, else None."""
+    return _FORM_TYPE_TO_ENTITY_PARAM.get(form_type)
+
+
 # The RuleCondition method that reads an answer given on the form being filled
 # in. rules-config's valueInEncounter reads `encounter`/`programEncounter`
 # observations only, so on a registration, enrolment or exit form it finds

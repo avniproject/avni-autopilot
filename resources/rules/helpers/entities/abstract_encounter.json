@@ -1,288 +1,322 @@
 [
   {
     "name": "AbstractEncounter.addObservation",
+    "kind": "method",
     "signature": "encounter.addObservation(obs)",
     "use_when": "Appends an observation \u2014 internal mutation, rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.approvalStatuses",
-    "signature": "encounter.approvalStatuses()",
+    "kind": "getter",
+    "signature": "encounter.approvalStatuses",
     "use_when": "Returns list of approval statuses for validation or eligibility checks.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.cancelDateTime",
-    "signature": "encounter.cancelDateTime()",
+    "kind": "getter",
+    "signature": "encounter.cancelDateTime",
     "use_when": "Returns cancellation timestamp for encounter in eligibility or validation rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.cancelLocation",
-    "signature": "encounter.cancelLocation()",
+    "kind": "getter",
+    "signature": "encounter.cancelLocation",
     "use_when": "Returns geographic point where encounter was cancelled.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.cancelObservations",
-    "signature": "encounter.cancelObservations()",
+    "kind": "getter",
+    "signature": "encounter.cancelObservations",
     "use_when": "Returns observations recorded when encounter was cancelled.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.cloneForEdit",
+    "kind": "method",
     "signature": "encounter.cloneForEdit()",
     "use_when": "Creates editable copy \u2014 internal mutation, framework plumbing, rarely called from rules.",
     "example_snippet": ""
   },
   {
-    "name": "AbstractEncounter.createEmptyInstance",
-    "signature": "encounter.createEmptyInstance(encounter)",
-    "use_when": "Initializes new encounter with defaults \u2014 internal mutation, framework plumbing.",
-    "example_snippet": ""
-  },
-  {
     "name": "AbstractEncounter.createdBy",
-    "signature": "encounter.createdBy()",
+    "kind": "getter",
+    "signature": "encounter.createdBy",
     "use_when": "Returns name of user who created the encounter.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.createdByUUID",
-    "signature": "encounter.createdByUUID()",
+    "kind": "getter",
+    "signature": "encounter.createdByUUID",
     "use_when": "Returns UUID of user who created the encounter.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.earliestVisitDateTime",
-    "signature": "encounter.earliestVisitDateTime()",
+    "kind": "getter",
+    "signature": "encounter.earliestVisitDateTime",
     "use_when": "Returns earliest allowed encounter date for scheduling validation.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.encounterDateTime",
-    "signature": "encounter.encounterDateTime()",
+    "kind": "getter",
+    "signature": "encounter.encounterDateTime",
     "use_when": "Returns when the encounter occurred for scheduling or eligibility rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.encounterLocation",
-    "signature": "encounter.encounterLocation()",
+    "kind": "getter",
+    "signature": "encounter.encounterLocation",
     "use_when": "Returns geographic point where encounter was conducted.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.encounterType",
-    "signature": "encounter.encounterType()",
+    "kind": "getter",
+    "signature": "encounter.encounterType",
     "use_when": "Returns encounter type for visit schedule, validation, or eligibility rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.filledBy",
-    "signature": "encounter.filledBy()",
+    "kind": "getter",
+    "signature": "encounter.filledBy",
     "use_when": "Returns name of user who completed the encounter form.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.filledByUUID",
-    "signature": "encounter.filledByUUID()",
+    "kind": "getter",
+    "signature": "encounter.filledByUUID",
     "use_when": "Returns UUID of user who completed the encounter form.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.findCancelEncounterObservation",
+    "kind": "method",
     "signature": "encounter.findCancelEncounterObservation(conceptNameOrUuid)",
     "use_when": "Returns observation recorded during cancellation by concept name or UUID.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.findCancelEncounterObservationReadableValue",
+    "kind": "method",
     "signature": "encounter.findCancelEncounterObservationReadableValue(conceptNameOrUuid)",
     "use_when": "Read the human-readable value of a concept recorded on the cancellation form of this encounter (only on cancellation rule kinds).",
     "example_snippet": "const reason = programEncounter.findCancelEncounterObservationReadableValue('Visit cancel reason');"
   },
   {
     "name": "AbstractEncounter.findGroupedObservation",
+    "kind": "method",
     "signature": "encounter.findGroupedObservation(parentConceptNameOrUuid)",
     "use_when": "Returns grouped observations under parent concept for validation rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.findMediaObservations",
+    "kind": "method",
     "signature": "encounter.findMediaObservations()",
     "use_when": "Returns media files from encounter and cancellation observations.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.findObservation",
+    "kind": "method",
     "signature": "encounter.findObservation(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Returns observation by concept name/UUID, optionally within grouped parent.",
     "example_snippet": ""
   },
   {
-    "name": "AbstractEncounter.fromResource",
-    "signature": "encounter.fromResource(resource, entityService, encounter)",
-    "use_when": "Deserializes encounter from API resource \u2014 internal mutation, framework plumbing.",
+    "name": "AbstractEncounter.getDisplayDateWithState",
+    "kind": "method",
+    "signature": "encounter.getDisplayDateWithState(i18n)",
+    "use_when": "",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.getEncounterDateValues",
+    "kind": "method",
     "signature": "encounter.getEncounterDateValues()",
     "use_when": "Retrieve the encounter's recorded date-time as a keyed object for comparison or assertion.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.getEntityTypeName",
+    "kind": "method",
     "signature": "encounter.getEntityTypeName()",
     "use_when": "Determine the encounter type name for eligibility checks or summary display logic.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.getObservationReadableValue",
+    "kind": "method",
     "signature": "encounter.getObservationReadableValue(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Read the human-readable value of a concept observed on this encounter.",
     "example_snippet": "const bt = encounter.getObservationReadableValue('BT date');"
   },
   {
     "name": "AbstractEncounter.getObservationValue",
+    "kind": "method",
     "signature": "encounter.getObservationValue(conceptNameOrUuid, parentConceptNameOrUuid)",
     "use_when": "Read a specific observation value by concept name/UUID for validation or decision rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.getObservations",
+    "kind": "method",
     "signature": "encounter.getObservations()",
     "use_when": "Retrieve observations, falling back to cancellation observations if encounter was cancelled.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.getRealEventDate",
+    "kind": "method",
     "signature": "encounter.getRealEventDate()",
     "use_when": "Return `earliestVisitDateTime || encounterDateTime` \u2014 handles upload cases where earliest is null. Prefer over the inline `||` idiom.",
     "example_snippet": "const visitDate = encounter.getRealEventDate();"
   },
   {
     "name": "AbstractEncounter.hasBeenEdited",
+    "kind": "method",
     "signature": "encounter.hasBeenEdited()",
     "use_when": "Returns true when an encounter has been assigned a date-time \u2014 check if previously saved.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.hasObservation",
+    "kind": "method",
     "signature": "encounter.hasObservation(conceptNameOrUuid)",
     "use_when": "Returns true when a specific observation exists \u2014 guard conditional logic on data presence.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.isCancellable",
+    "kind": "method",
     "signature": "encounter.isCancellable()",
     "use_when": "Returns true when encounter can be cancelled \u2014 not yet edited and not already cancelled.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.isCancelled",
+    "kind": "method",
     "signature": "encounter.isCancelled()",
     "use_when": "Returns true when encounter has been cancelled \u2014 check if cancellation observations apply.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.isFilled",
+    "kind": "method",
     "signature": "encounter.isFilled()",
     "use_when": "Returns true when encounter has a recorded date-time \u2014 verify data-capture completion.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.isRejectedEntity",
+    "kind": "method",
     "signature": "encounter.isRejectedEntity()",
     "use_when": "Returns true when latest approval status is rejected \u2014 block actions on rejected encounters.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.isScheduled",
+    "kind": "method",
     "signature": "encounter.isScheduled()",
     "use_when": "Returns true when encounter is scheduled but unfilled/uncancelled \u2014 identify pending visits.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.lastModifiedBy",
-    "signature": "encounter.lastModifiedBy()",
+    "kind": "getter",
+    "signature": "encounter.lastModifiedBy",
     "use_when": "Retrieve the name of the user who last modified the encounter \u2014 internal accessor.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.lastModifiedByUUID",
-    "signature": "encounter.lastModifiedByUUID()",
+    "kind": "getter",
+    "signature": "encounter.lastModifiedByUUID",
     "use_when": "Retrieve UUID of the user who last modified the encounter \u2014 internal accessor.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.latestEntityApprovalStatus",
-    "signature": "encounter.latestEntityApprovalStatus()",
+    "kind": "getter",
+    "signature": "encounter.latestEntityApprovalStatus",
     "use_when": "Retrieve the most recent approval status record \u2014 check rejection or approval state.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.maxVisitDateTime",
-    "signature": "encounter.maxVisitDateTime()",
+    "kind": "getter",
+    "signature": "encounter.maxVisitDateTime",
     "use_when": "Retrieve the maximum visit date-time boundary \u2014 internal accessor.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.name",
-    "signature": "encounter.name()",
+    "kind": "getter",
+    "signature": "encounter.name",
     "use_when": "Retrieve the encounter's display name \u2014 internal accessor.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.observations",
-    "signature": "encounter.observations()",
+    "kind": "getter",
+    "signature": "encounter.observations",
     "use_when": "Retrieve all observations as parsed Observation objects \u2014 iterate for bulk checks.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.replaceMediaObservation",
+    "kind": "method",
     "signature": "encounter.replaceMediaObservation(originalValue, newValue, conceptUUID)",
     "use_when": "Replace media file reference in an observation \u2014 internal mutation, rarely called from rules.",
     "example_snippet": ""
   },
   {
-    "name": "AbstractEncounter.replaceObservation",
-    "signature": "encounter.replaceObservation(originalValue, newValue)",
-    "use_when": "Update observation value in both primary and cancel collections \u2014 internal mutation, rarely called from rules.",
-    "example_snippet": ""
-  },
-  {
     "name": "AbstractEncounter.setLatestEntityApprovalStatus",
+    "kind": "method",
     "signature": "encounter.setLatestEntityApprovalStatus(entityApprovalStatus)",
     "use_when": "Assign approval status record \u2014 internal mutation, rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.subjectType",
-    "signature": "encounter.subjectType()",
+    "kind": "getter",
+    "signature": "encounter.subjectType",
     "use_when": "Retrieve the subject type (individual or program-enrolled) for observation validation or eligibility checks.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.toResource",
-    "signature": "encounter.toResource()",
+    "kind": "getter",
+    "signature": "encounter.toResource",
     "use_when": "Internal serialization \u2014 converts encounter to wire format with timestamps, observations, and locations.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.updateAudit",
+    "kind": "method",
     "signature": "encounter.updateAudit(userInfo, isNew, isGettingFilled)",
     "use_when": "Internal mutation \u2014 records creation/modification timestamps and filler identity when encounter is submitted.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.updateSchedule",
+    "kind": "method",
     "signature": "encounter.updateSchedule(scheduledVisit)",
     "use_when": "Sync scheduled visit details (name, date bounds) into an encounter instance after scheduling.",
     "example_snippet": ""
   },
   {
     "name": "AbstractEncounter.validate",
+    "kind": "method",
     "signature": "encounter.validate()",
     "use_when": "Return validation errors if encounter date is missing; called during form submission or eligibility checks.",
     "example_snippet": ""

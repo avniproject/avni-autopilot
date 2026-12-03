@@ -2,7 +2,7 @@
   {
     "name": "RuleCondition.constructor",
     "signature": "new imports.rulesConfig.RuleCondition({ individual | programEnrolment | programEncounter | encounter })",
-    "use_when": "Begin a fluent condition chain over the given entity. Always followed by `.when.<accessor>(...)` and terminated with `.matches()`.",
+    "use_when": "Begin a fluent condition chain over the given entity. Always followed by a read on `.when` (e.g. `.when.valueInEncounter(conceptName)`) and terminated with `.matches()`.",
     "example_snippet": "const condition = new imports.rulesConfig.RuleCondition({ programEncounter }).when.valueInEncounter(conceptUuid).notDefined.matches();"
   },
   {
@@ -43,26 +43,26 @@
   },
   {
     "name": "RuleCondition.ageInYears",
-    "signature": ".when.ageInYears.<comparator>(n)",
+    "signature": ".when.ageInYears.lessThan(n)",
     "use_when": "Compare the subject's age in years. Comparators: lessThan, greaterThan, lessThanOrEqualTo, greaterThanOrEqualTo, equals.",
     "example_snippet": ".when.ageInYears.lessThan(24).matches()"
   },
   {
     "name": "RuleCondition.ageInMonths",
-    "signature": ".when.ageInMonths.<comparator>(n)",
-    "use_when": "Compare the subject's age in months. Useful for infant scheduling.",
+    "signature": ".when.ageInMonths.greaterThanOrEqualTo(n)",
+    "use_when": "Compare the subject's age in months. Useful for infant scheduling. Same comparators as ageInYears.",
     "example_snippet": ".when.ageInMonths.greaterThanOrEqualTo(6).matches()"
   },
   {
     "name": "RuleCondition.and.when",
-    "signature": ".and.when(...)",
-    "use_when": "Chain another clause with AND semantics. `.and` joins the result of everything before it with everything after it in the chain, so do not mix `.and` and `.or` in one chain — see RuleCondition.and_or_grouping.",
+    "signature": ".and.when.valueInEncounter(conceptName)",
+    "use_when": "Chain another clause with AND semantics. `.and` joins the result of everything before it with everything after it in the chain, so do not mix `.and` and `.or` in one chain — see RuleCondition.and_or_grouping. Any read `.when` offers (valueInEncounter, valueInRegistration, ageInYears, ...) follows `.and.when`.",
     "example_snippet": ".when.ageInYears.greaterThanOrEqualTo(18).and.when.valueInRegistration(uuid).defined.matches()"
   },
   {
     "name": "RuleCondition.or.when",
-    "signature": ".or.when(...)",
-    "use_when": "Chain another clause with OR semantics. `.or` joins the result of everything before it with everything after it in the chain, so do not mix `.and` and `.or` in one chain — see RuleCondition.and_or_grouping.",
+    "signature": ".or.when.valueInEncounter(conceptName)",
+    "use_when": "Chain another clause with OR semantics. `.or` joins the result of everything before it with everything after it in the chain, so do not mix `.and` and `.or` in one chain — see RuleCondition.and_or_grouping. Any read `.when` offers (valueInEncounter, valueInRegistration, ageInYears, ...) follows `.or.when`.",
     "example_snippet": ".when.valueInEncounter('Urine Albumin').containsAnswerConceptName('Positive').or.when.valueInEncounter('Blood sugar').containsAnswerConceptName('Positive').matches()"
   },
   {

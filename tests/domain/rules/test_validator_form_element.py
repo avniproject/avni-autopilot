@@ -125,6 +125,7 @@ def test_build_call_without_in_scope_builder_produces_soft_warning() -> None:
     js = """\
 "use strict";
 ({params, imports}) => {
+  const foo = params.formElement;
   return foo.build();
 };
 """

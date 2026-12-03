@@ -187,3 +187,24 @@ def test_rule_fragment_in_another_language_is_marked() -> None:
 def test_full_tool_rule_in_another_language_is_left_alone() -> None:
     text = _reply(_TOOL_JS, language="rule")
     assert mark_unchecked_rule_code(text, {normalize_rule_code(_TOOL_JS)}) == text
+
+
+def test_an_untagged_json_tool_result_naming_rule_classes_is_left_alone() -> None:
+    result = (
+        '{\n  "status": "rejected",\n  "warnings": [\n    "property called as a function: \'when\' is a property '
+        'of RuleCondition, not a function; read it as `.when` without ()"\n  ]\n}'
+    )
+    text = f"[tool] returned:\n```\n{result}\n```"
+    assert mark_unchecked_rule_code(text, set()) == text
+
+
+def test_an_untagged_json_document_holding_a_full_rule_is_marked() -> None:
+    import json
+
+    text = f"```\n{json.dumps({'js': _TOOL_JS.replace('true', 'false')})}\n```"
+    assert UNCHECKED_RULE_CODE_NOTE in mark_unchecked_rule_code(text, set())
+
+
+def test_an_untagged_rule_fragment_that_is_not_json_is_still_marked() -> None:
+    text = "```\nconst status = new imports.rulesConfig.RuleCondition({encounter}).when;\n```"
+    assert UNCHECKED_RULE_CODE_NOTE in mark_unchecked_rule_code(text, set())

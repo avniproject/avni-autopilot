@@ -1,109 +1,120 @@
 [
   {
     "name": "Observation.cloneForEdit",
+    "kind": "method",
     "signature": "observation.cloneForEdit()",
     "use_when": "Encounters and forms need a mutable copy of an observation for editing without affecting the original.",
     "example_snippet": ""
   },
   {
     "name": "Observation.concept",
-    "signature": "observation.concept()",
+    "kind": "getter",
+    "signature": "observation.concept",
     "use_when": "Rules access the observation's concept metadata to determine data type, answers, or abnormality thresholds.",
     "example_snippet": ""
   },
   {
-    "name": "Observation.create",
-    "signature": "observation.create(concept, value, abnormal = false)",
-    "use_when": "Eligibility and validation rules instantiate new observations programmatically with concept, value, and abnormality flag.",
-    "example_snippet": ""
-  },
-  {
     "name": "Observation.getMobileNo",
+    "kind": "method",
     "signature": "observation.getMobileNo()",
     "use_when": "Returns phone number string when observation concept is a mobile number; internal utility for contact extraction.",
     "example_snippet": ""
   },
   {
     "name": "Observation.getReadableValue",
+    "kind": "method",
     "signature": "observation.getReadableValue()",
     "use_when": "Summary and decision rules display human-readable observation values, resolving coded answers and question groups.",
     "example_snippet": ""
   },
   {
     "name": "Observation.getValue",
+    "kind": "method",
     "signature": "observation.getValue()",
     "use_when": "Rules extract the raw observation value for conditional logic, comparisons, or further processing.",
     "example_snippet": ""
   },
   {
     "name": "Observation.getValueWrapper",
+    "kind": "method",
     "signature": "observation.getValueWrapper()",
     "use_when": "Internal accessor that parses and wraps valueJSON \u2014 rarely called directly from rules.",
     "example_snippet": ""
   },
   {
     "name": "Observation.hasNoAnswer",
+    "kind": "method",
     "signature": "observation.hasNoAnswer()",
     "use_when": "Validation rules check if an observation is empty before requiring further action or raising errors.",
     "example_snippet": ""
   },
   {
     "name": "Observation.isAbnormal",
+    "kind": "method",
     "signature": "observation.isAbnormal()",
     "use_when": "Summary and decision rules determine abnormality by consulting the concept's thresholds or explicit flag.",
     "example_snippet": ""
   },
   {
     "name": "Observation.isForMedia",
+    "kind": "method",
     "signature": "observation.isForMedia(mediaName)",
     "use_when": "Validation rules verify that media observation references a specific media file or asset name.",
     "example_snippet": ""
   },
   {
     "name": "Observation.isMobileNumberObs",
+    "kind": "method",
     "signature": "observation.isMobileNumberObs()",
     "use_when": "Eligibility and decision rules identify mobile number observations for contact validation or SMS workflows.",
     "example_snippet": ""
   },
   {
     "name": "Observation.isPhoneNumberVerificationRequired",
+    "kind": "method",
     "signature": "observation.isPhoneNumberVerificationRequired(filteredFormElements)",
     "use_when": "Validation rules check if phone number observation requires verification based on concept configuration and form elements.",
     "example_snippet": ""
   },
   {
     "name": "Observation.setValue",
+    "kind": "method",
     "signature": "observation.setValue(valueWrapper)",
     "use_when": "Internal mutation that overwrites observation value \u2014 rarely called directly from rules.",
     "example_snippet": ""
   },
   {
     "name": "Observation.shallowClone",
+    "kind": "method",
     "signature": "observation.shallowClone()",
     "use_when": "Encounters and forms create a lightweight copy preserving concept and raw value for comparison or storage.",
     "example_snippet": ""
   },
   {
     "name": "Observation.toResource",
-    "signature": "observation.toResource()",
+    "kind": "getter",
+    "signature": "observation.toResource",
     "use_when": "Serializes observation to API-compatible format with concept UUID and wrapped value \u2014 internal export utility.",
     "example_snippet": ""
   },
   {
     "name": "Observation.toggleMultiSelectAnswer",
+    "kind": "method",
     "signature": "observation.toggleMultiSelectAnswer(answerUUID)",
     "use_when": "Form interactions add or remove coded answers from multi-select observations \u2014 internal state mutation.",
     "example_snippet": ""
   },
   {
     "name": "Observation.toggleSingleSelectAnswer",
+    "kind": "method",
     "signature": "observation.toggleSingleSelectAnswer(answerUUID)",
     "use_when": "Form interactions toggle single-select coded answer on or off \u2014 internal state mutation.",
     "example_snippet": ""
   },
   {
     "name": "Observation.valueJSON",
-    "signature": "observation.valueJSON()",
+    "kind": "getter",
+    "signature": "observation.valueJSON",
     "use_when": "Accessor returning raw JSON-serialized observation value \u2014 rarely called directly from rules.",
     "example_snippet": ""
   }

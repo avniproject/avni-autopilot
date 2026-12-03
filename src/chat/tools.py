@@ -38,7 +38,12 @@ from domain.generators import name_key, unlinked_form_names, unlinked_forms, unl
 from domain.rules.generator import RuleGenerator
 from domain.rules.prompts import current_form_value_method, entity_param_for_form_type
 from domain.rules.rule_spec import RuleKind, RuleResult, RuleSpec
-from domain.rules.validator import OFF_BUNDLE_WARNING, WRONG_FORM_TYPE_WARNING
+from domain.rules.validator import (
+    OFF_BUNDLE_WARNING,
+    PROPERTY_CALLED_WARNING,
+    UNKNOWN_METHOD_WARNING,
+    WRONG_FORM_TYPE_WARNING,
+)
 from domain.rules.validator import validate_and_decide as _validate_and_decide
 from domain.spreadsheets import find_spreadsheets
 from domain.wording import first_names
@@ -1382,7 +1387,7 @@ def _generate_and_check(spec: RuleSpec) -> tuple[RuleResult, bool, list[str]]:
         return result, ok, warnings
 
     entity_param = entity_param_for_form_type(spec.form_type)
-    reasons = "; ".join(w for w in warnings if w.startswith(WRONG_FORM_TYPE_WARNING))
+    reasons = "; ".join(w for w in warnings if w.startswith(_REASONS_PASSED_TO_A_FORM_TYPE_RETRY))
     log.info(f"Regenerating {spec.rule_kind.value} rule for {spec.form_name!r}: {reasons}")
     retry_spec = spec.model_copy(update={
         "intent": (
@@ -1394,6 +1399,15 @@ def _generate_and_check(spec: RuleSpec) -> tuple[RuleResult, bool, list[str]]:
     retry_result = _rule_generator.generate(retry_spec, context=context)
     retry_ok, retry_warnings = _validate_and_decide(retry_result, spec)
     return retry_result, retry_ok, retry_warnings
+
+
+# The one retry runs only for a wrong form type. Member-call errors seen with
+# it are passed on in the retry's reasons, since they often follow from the
+# wrong form type (a method of the other form's record); on their own they
+# are reported, not retried.
+_REASONS_PASSED_TO_A_FORM_TYPE_RETRY: tuple[str, ...] = (
+    WRONG_FORM_TYPE_WARNING, PROPERTY_CALLED_WARNING, UNKNOWN_METHOD_WARNING,
+)
 
 
 def _is_wrong_form_type_only(warnings: list[str]) -> bool:

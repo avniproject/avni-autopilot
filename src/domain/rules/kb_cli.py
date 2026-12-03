@@ -17,14 +17,27 @@ Surgical commands (plumbing, run individually when you know what you need):
 
   sync              Walk avni-models source and (re)generate per-entity helper
                     catalogs under resources/rules/helpers/entities/. Existing
-                    `signature` / `use_when` / `example_snippet` fields are
-                    preserved on a merge by method name.
+                    `use_when` / `example_snippet` fields are preserved on a
+                    merge by member name; every `signature` is written from
+                    source (a getter without `()`). Static members are left
+                    out (a rule cannot reach the class). A row whose member
+                    the source no longer declares stops the sync for that
+                    file unless --prune is passed. Also writes
+                    class_members.json from avni-models, rules-config
+                    (--rules-config), avni-health-modules (--health-modules)
+                    and avni-client (--avni-client); without a checkout, that
+                    source's part is kept from the previous file. Needs Node.
+                    The rule checker reads only
+                    resources/rules/class_members.json, so --root elsewhere
+                    is for staging. Every failure exits 2.
   enrich-use-when   Read each method's body from the avni-models source and ask
                     Claude Haiku to write a one-sentence `use_when`. Skips any
-                    method whose `use_when` is already non-empty.
+                    method whose `use_when` is already non-empty. Needs Node.
   ingest-examples   Read the curated rules tab from the source xlsx and write
                     one Markdown file per row under
-                    resources/rules/examples/<rule_kind>/.
+                    resources/rules/examples/<rule_kind>/. A row whose rule
+                    the checker shows throws when it runs is skipped and its
+                    earlier file removed.
   rebuild           Force a full re-embed of the helper + example catalogs into
                     resources/rules/.embeddings.json (Voyage).
 
@@ -40,20 +53,54 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import openpyxl
 import yaml
-from collections.abc import Iterator
 from pydantic import BaseModel, Field
 
 import config  # noqa: F401  — imported for the .env-loading side effect
 from domain.rules.accessors import concept_accessor_call_regex
+from domain.rules.class_members import (
+    CLASS_MEMBERS_FILE,
+    DEFAULT_CLASS_MEMBERS_PATH,
+    RECORD_SOURCE,
+)
+from domain.rules.js_classes import (
+    FIELD,
+    GETTER,
+    METHOD,
+    STATIC,
+    STATIC_FIELD,
+    UNKNOWN,
+    ClassMember,
+    ExportValue,
+    Instance,
+    JsClass,
+    JsReaderUnavailable,
+    ModuleExports,
+    ReExport,
+    commonjs_object_exports,
+    constructor_members,
+    ensure_js_reader,
+    eval_scope_names,
+    import_path,
+    module_exports,
+    parse_class,
+)
 from domain.rules.knowledge_base import KnowledgeBase
-from domain.rules.rule_spec import RuleKind
+from domain.rules.rule_spec import RuleKind, RuleResult, RuleSpec
+from domain.rules.validator import (
+    PROPERTY_CALLED_WARNING,
+    UNDECLARED_NAME_WARNING,
+    UNKNOWN_METHOD_WARNING,
+    check,
+)
 
 log = logging.getLogger("rules.kb")
 
@@ -62,6 +109,9 @@ log = logging.getLogger("rules.kb")
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _AVNI_MODELS_DEFAULT = _REPO_ROOT.parent / "avni-models" / "src"
+_RULES_CONFIG_DEFAULT = _REPO_ROOT.parent / "rules-config"
+_HEALTH_MODULES_DEFAULT = _REPO_ROOT.parent / "avni-health-modules"
+_AVNI_CLIENT_DEFAULT = _REPO_ROOT.parent / "avni-client"
 _XLSX_DEFAULT = _REPO_ROOT / "resources" / "rules" / "rules_ai_automation.xlsx"
 _CURATED_TAB_DEFAULT = "VS rule (curated)"
 _RULES_ROOT = _REPO_ROOT / "resources" / "rules"
@@ -78,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sync = sub.add_parser("sync", help="Sync per-entity helpers from avni-models source.")
     p_sync.add_argument("--source", type=Path, default=_AVNI_MODELS_DEFAULT)
     p_sync.add_argument("--root", type=Path, default=_RULES_ROOT)
+    _add_checkout_options(p_sync)
+    p_sync.add_argument("--prune", action="store_true", help=_PRUNE_HELP)
 
     p_ingest = sub.add_parser("ingest-examples",
                               help="Generate example markdown from the curated xlsx tab.")
@@ -108,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_helpers.add_argument("--source", type=Path, default=_AVNI_MODELS_DEFAULT)
     p_helpers.add_argument("--root", type=Path, default=_RULES_ROOT)
+    _add_checkout_options(p_helpers)
+    p_helpers.add_argument("--prune", action="store_true", help=_PRUNE_HELP)
     p_helpers.add_argument("--batch-size", type=int, default=20,
                            help="Methods per Haiku call during enrich.")
     p_helpers.add_argument("--skip-enrich", action="store_true",
@@ -134,21 +188,49 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "sync":
-        return cmd_sync(args.source, args.root)
+        return _stop_cleanly("sync", lambda: cmd_sync(
+            args.source, args.root, args.rules_config, prune=args.prune,
+            health_modules=args.health_modules, avni_client=args.avni_client,
+        ))
     if args.cmd == "ingest-examples":
         return cmd_ingest_examples(args.xlsx, args.tab, args.root, args.rule_kind)
     if args.cmd == "rebuild":
         return cmd_rebuild(args.root)
     if args.cmd == "enrich-use-when":
-        return cmd_enrich_use_when(args.source, args.root, args.batch_size, args.dry_run)
+        return _stop_cleanly("enrich-use-when", lambda: cmd_enrich_use_when(
+            args.source, args.root, args.batch_size, args.dry_run,
+        ))
     if args.cmd == "helpers":
-        return cmd_helpers(args.source, args.root, args.batch_size, args.skip_enrich)
+        return _stop_cleanly("helpers", lambda: cmd_helpers(
+            args.source, args.root, args.rules_config, args.batch_size, args.skip_enrich, prune=args.prune,
+            health_modules=args.health_modules, avni_client=args.avni_client,
+        ))
     if args.cmd == "examples":
         return cmd_examples(args.xlsx, args.tab, args.root, args.rule_kind)
     if args.cmd == "examples-all":
         return cmd_examples_all(args.xlsx, args.root)
     parser.error(f"unknown command: {args.cmd!r}")
     return 2
+
+
+def _add_checkout_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--rules-config", type=Path, default=None, help=_checkout_help("rules-config"))
+    parser.add_argument("--health-modules", type=Path, default=None, help=_checkout_help("avni-health-modules"))
+    parser.add_argument("--avni-client", type=Path, default=None, help=_checkout_help("avni-client"))
+
+
+def _stop_cleanly(command: str, run: Callable[[], int]) -> int:
+    """Run a command that writes catalogs; any error it raises (Node
+    crashing or timing out, a file that cannot be read) ends it with exit 2
+    and says what to do, like every failure it reports itself."""
+    try:
+        return run()
+    except Exception as exc:  # noqa: BLE001 — the command line's one failure boundary
+        log.error(
+            f"{command} stopped: {exc!r}. Files it wrote before stopping may not match each other: fix the "
+            f"cause, re-run {command}, then `avni-rules-kb rebuild` so the embedding cache matches the catalog"
+        )
+        return 2
 
 
 # Each RuleKind's curated tab inside
@@ -167,7 +249,8 @@ _INGEST_MANIFEST: dict[RuleKind, str] = {
 
 
 def cmd_helpers(
-    source: Path, root: Path, batch_size: int, skip_enrich: bool,
+    source: Path, root: Path, rules_config: Path | None, batch_size: int, skip_enrich: bool, prune: bool = False,
+    health_modules: Path | None = None, avni_client: Path | None = None,
 ) -> int:
     """End-to-end helper refresh: sync → enrich-use-when → rebuild.
 
@@ -179,7 +262,7 @@ def cmd_helpers(
     failing step so you can fix and retry without re-running successful work.
     """
     log.info("helpers: step 1/3 — sync from avni-models")
-    rc = cmd_sync(source, root)
+    rc = cmd_sync(source, root, rules_config, prune=prune, health_modules=health_modules, avni_client=avni_client)
     if rc:
         log.error("helpers: sync failed; stopping")
         return rc
@@ -273,96 +356,683 @@ _ENTITY_CLASSES: list[tuple[str, str, str]] = [
 ]
 
 
-def cmd_sync(source: Path, root: Path) -> int:
-    """Walk avni-models JS files and update the per-entity helper catalogs."""
+def cmd_sync(
+    source: Path, root: Path, rules_config: Path | None, prune: bool = False,
+    health_modules: Path | None = None, avni_client: Path | None = None,
+) -> int:
+    """Walk avni-models JS files and update the per-entity helper catalogs,
+    then write the class member list the rule checker reads, with the parts
+    the rules-config, avni-health-modules and avni-client checkouts give.
+
+    Every failure returns 2 and names what was left unchanged:
+    - Node or the JavaScript parser is not installed, or a record class or one
+      of its parents cannot be read: nothing is written;
+    - an entity class file is missing or cannot be read, or reads with no
+      members: its catalog file is left as it is rather than emptied;
+    - a catalog row names a member the source no longer declares: that file
+      is left as it is unless `prune`, since the row may be a member the
+      reader missed and its hand-written notes would be lost;
+    - a checkout cannot be fully read (an export that cannot be followed or
+      recorded, a module that does not parse), or a path given for it is not
+      a checkout: its part is kept from the previous member list;
+    - a part would be empty (no previous member list at the output path or
+      at the one the checker reads);
+    - anything else raised on the way (`_stop_cleanly` turns it into 2 on
+      the command line).
+    With no path given for a checkout and none at its default path, its part
+    is kept from the previous member list, with a warning.
+    """
     if not source.exists():
         log.error(f"avni-models source not found: {source}")
+        return 2
+    try:
+        ensure_js_reader()
+    except JsReaderUnavailable as exc:
+        log.error(f"cannot read JavaScript sources: {exc}; nothing written")
+        return 2
+    record_classes = _record_class_catalog(source)
+    broken = _incomplete_record_classes(record_classes)
+    if broken:
+        log.error(
+            f"record class(es) or their parents could not be read: {broken}; nothing written "
+            f"(the rule checker skips a class whose parents are missing)"
+        )
         return 2
 
     entities_dir = root / "helpers" / "entities"
     entities_dir.mkdir(parents=True, exist_ok=True)
 
     total_methods = 0
+    failed = False
+    written: list[str] = []
     for class_name, file_name, var_name in _ENTITY_CLASSES:
         js_path = source / f"{class_name}.js"
-        if not js_path.exists():
-            log.warning(f"missing {js_path}; skipping {class_name}")
-            continue
         try:
-            methods = _extract_public_methods(js_path.read_text(encoding="utf-8"))
+            js_class = parse_class(js_path.read_text(encoding="utf-8"), class_name)
         except OSError as exc:
-            log.warning(f"could not read {js_path}: {exc}")
+            log.error(f"could not read {js_path}: {exc}; {file_name} left unchanged")
+            failed = True
             continue
+        if js_class is None or not js_class.members:
+            log.error(f"no members of class {class_name} could be read from {js_path}; {file_name} left unchanged")
+            failed = True
+            continue
+        members = _public_members(js_class)
 
         out_path = entities_dir / file_name
         existing = _load_existing_helpers(out_path)
-        merged = _merge_helpers(class_name, var_name, methods, existing)
+        merged, missing = _merge_helpers(class_name, var_name, members, existing, js_class)
+        if missing and not prune:
+            log.error(
+                f"{class_name}: {len(missing)} catalog row(s) name a member the source does not declare: "
+                f"{missing}; {file_name} left unchanged. Check the source, then re-run with --prune to drop them."
+            )
+            failed = True
+            continue
+        if missing:
+            log.warning(f"{class_name}: pruned {len(missing)} row(s) not in source: {missing}")
         out_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
-        log.info(f"{file_name}: {len(merged)} method(s) ({len(methods)} from source)")
+        written.append(file_name)
+        log.info(f"{file_name}: {len(merged)} method(s) ({len(members)} from source)")
         total_methods += len(merged)
     log.info(f"sync done — {total_methods} total method(s) across entities/")
-    return 0
+    if failed and written:
+        log.error(
+            f"sync failed after writing {written}; fix the files named above, re-run sync, then "
+            f"`avni-rules-kb rebuild` so the embedding cache matches the catalog"
+        )
+
+    out_path = root / CLASS_MEMBERS_FILE
+    checkouts = {"rules-config": rules_config, _HEALTH_MODULES_SOURCE: health_modules, "avni-client": avni_client}
+    parts: dict[str, _Part] = {}
+    for part_source in _SOURCE_PARTS:
+        parts[part_source.name], part_failed = _source_part(
+            part_source, checkouts[part_source.name], out_path, record_classes,
+        )
+        failed = failed or part_failed
+    catalog = _class_member_catalog(source, record_classes, parts)
+    out_path.write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    log.info(f"{CLASS_MEMBERS_FILE}: {len(catalog['classes'])} class(es)")
+    if out_path.resolve() != DEFAULT_CLASS_MEMBERS_PATH.resolve():
+        log.warning(
+            f"{CLASS_MEMBERS_FILE} written to {out_path}; the rule checker reads only "
+            f"{DEFAULT_CLASS_MEMBERS_PATH}, so copy it there once reviewed"
+        )
+    return 2 if failed else 0
 
 
-# Regexes that capture both the method name AND its parameter list.
-# avni-models classes are mostly hand-rolled ES classes; the patterns below cover
-# the declaration shapes that occur in `avni-models/src/<Class>.js`.
-_METHOD_PATTERNS: list[re.Pattern[str]] = [
-    # method(args) {
-    re.compile(r"^\s*(?:static\s+)?(?:async\s+)?([a-zA-Z][\w$]*)\s*\(([^)]*)\)\s*\{"),
-    # get prop()  — JS getter; no args, but it surfaces as a parameter-less call site
-    re.compile(r"^\s*get\s+([a-zA-Z][\w$]*)\s*\(\s*\)"),
-    # name = function(args)
-    re.compile(r"^\s*([a-zA-Z][\w$]*)\s*=\s*function\s*\(([^)]*)\)"),
-    # name = (args) =>
-    re.compile(r"^\s*([a-zA-Z][\w$]*)\s*=\s*\(([^)]*)\)\s*=>"),
-]
+def _incomplete_record_classes(classes: dict[str, dict[str, Any]]) -> list[str]:
+    """Record classes missing from the catalog, or whose `extends` chain
+    reaches a class that is not in it."""
+    broken: list[str] = []
+    for name in _RECORD_CLASSES:
+        current: str | None = name
+        seen: set[str] = set()
+        while current is not None and current in classes and current not in seen:
+            seen.add(current)
+            current = classes[current].get("extends")
+        if current is not None:
+            broken.append(name if name not in classes else f"{name} (parent {current})")
+    return broken
+
+
 _SKIP_NAMES: frozenset[str] = frozenset({
     "constructor", "schema", "toString", "valueOf",
 })
-_RESERVED_WORDS: frozenset[str] = frozenset({
-    "if", "for", "while", "switch", "return", "function",
-    "class", "const", "let", "var", "throw", "import",
-    "export", "new", "this", "default", "from", "case",
-})
+# What a rule reaches on a record instance. Static members are left out: a
+# rule gets only `params` and `imports`, so `Individual.create(...)` throws a
+# ReferenceError however it is written.
+_CATALOGED_KINDS: frozenset[str] = frozenset({GETTER, METHOD})
+def _checkout_help(name: str) -> str:
+    return (
+        f"{name} checkout at the commit the field app ships; without it its part of class_members.json is "
+        f"kept from the previous file (a path given that is not a checkout fails the sync)."
+    )
+_PRUNE_HELP = (
+    "Drop catalog rows whose member the source no longer shows. Without it such a row "
+    "stops the sync for its file, so a member the reader missed cannot silently lose its notes."
+)
 
 
-def _iter_method_declarations(js: str) -> Iterator[tuple[str, str, int]]:
-    """Yield `(name, params, line_index)` for each method-like declaration.
+# A parameter naming an app service (`{ conceptService, subjectService }`):
+# a rule is never given one, so it cannot make the call.
+_SERVICE_PARAMETER = re.compile(r"\b[A-Za-z_$][\w$]*Service\b")
 
-    Walks the JS source line by line, applying `_METHOD_PATTERNS` and the
-    skip-list (`_`-prefixed, `_SKIP_NAMES`, `_RESERVED_WORDS`). Comment-only
-    lines (`//`, `*`, `/*`) are ignored. Consumers decide whether to keep
-    every match (signature extraction) or whether to skip past captured
-    method bodies (body extraction).
+
+def _not_for_rules(js_class: JsClass) -> set[str]:
+    """Members the source shows that a rule cannot use on an instance."""
+    return {
+        name for name, member in js_class.members.items()
+        if member.kind in (STATIC, STATIC_FIELD) or name.startswith("_") or name in _SKIP_NAMES
+        or _needs_services(member)
+    }
+
+
+def _needs_services(member: ClassMember) -> bool:
+    return _SERVICE_PARAMETER.search(member.params) is not None
+
+
+def _public_members(js_class: JsClass) -> list[ClassMember]:
+    """Getters and methods a rule may call on an instance, in source order."""
+    return sorted(
+        (
+            member for member in js_class.members.values()
+            if member.kind in _CATALOGED_KINDS
+            and not member.name.startswith("_")
+            and member.name not in _SKIP_NAMES
+            and not _needs_services(member)
+        ),
+        key=lambda member: member.line,
+    )
+
+
+# ── Class member list for the rule checker ───────────────────────────────────
+
+# The avni-models classes a rule's records are instances of. Parent classes
+# are added by following `extends`.
+_RECORD_CLASSES: tuple[str, ...] = (
+    "Individual", "ProgramEnrolment", "ProgramEncounter", "Encounter",
+    "AbstractEncounter", "Observation", "Concept",
+)
+_RULES_CONFIG_EXPORTS = "rules.js"
+
+
+def _record_class_catalog(models_source: Path) -> dict[str, dict[str, Any]]:
+    """Members of every record class and the classes they extend."""
+    classes: dict[str, dict[str, Any]] = {}
+    for class_name in _RECORD_CLASSES:
+        _add_class_with_parents(classes, models_source / f"{class_name}.js", class_name, RECORD_SOURCE)
+    return classes
+
+
+@dataclass
+class _Part:
+    """One source checkout's share of the member list: the classes it adds
+    (parents included), the top-level entries it owns, and the version read.
+    `complete` is False when something it exports could not be read."""
+
+    classes: dict[str, dict[str, Any]]
+    entries: dict[str, Any]
+    version: str
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class _PartSource:
+    """A checkout `sync` reads besides avni-models, and how its part of the
+    member list is read, kept and judged empty."""
+
+    name: str                 # also the `source` of the classes it adds and its key in `sources`
+    option: str               # the sync option that names the checkout
+    marker: str               # file, relative to the checkout, that shows it is one
+    default_path: Callable[[], Path]
+    read: Callable[[Path, dict[str, dict[str, Any]]], _Part]
+    required_entry: str       # the entry that must not be empty
+    class_maps: tuple[str, ...]  # entries whose values name classes of this part
+    unchecked: str            # what the rule checker cannot check without the part
+
+
+def _class_member_catalog(
+    models_source: Path, record_classes: dict[str, dict[str, Any]], parts: dict[str, _Part],
+) -> dict[str, Any]:
+    """Members of every record class and of every class or `imports` value
+    the other sources give a rule.
+
+    Shape: `classes.<Class>` = `{source, extends, members: {name: kind}, open,
+    needs_services: [method taking an app service], returns_self: [...],
+    returns: {method: Class}}`; `rules_config_exports` maps an export name
+    (`complicationsBuilder`) to its class; `imports_classes` maps an
+    `imports` key (`common`) to the class recorded for its value;
+    `rule_scope_globals` and `rule_runner_names` are the names a rule can use
+    without declaring them (see `_client_part`).
     """
-    for idx, line in enumerate(js.splitlines()):
-        stripped = line.lstrip()
-        if stripped.startswith(("//", "*", "/*")):
+    classes = dict(record_classes)
+    entries: dict[str, Any] = {}
+    for part in parts.values():
+        classes.update(part.classes)
+        entries.update(part.entries)
+    return {
+        "generated_by": "avni-rules-kb sync",
+        "sources": {"openchs-models": _package_version(models_source.parent),
+                    **{name: part.version for name, part in parts.items()}},
+        **entries,
+        "classes": classes,
+    }
+
+
+def _source_part(
+    source: _PartSource, checkout: Path | None, out_path: Path, record_classes: dict[str, dict[str, Any]],
+) -> tuple[_Part, bool]:
+    """The part `source` adds to the member list, and whether reading it
+    failed. A checkout that cannot be fully read, or a given path that is
+    not a checkout, fails and keeps the previous member list's part; with no
+    path given and no checkout at the default one the previous part is kept
+    with a warning. Keeping an empty part fails, since the checks that need
+    it would be skipped."""
+    given = checkout is not None
+    checkout = checkout if given else source.default_path()
+    failed = False
+    if (checkout / source.marker).is_file():
+        part = source.read(checkout, record_classes)
+        if part.complete and part.entries.get(source.required_entry):
+            return part, False
+        log.error(
+            f"{source.name} in {checkout} could not all be recorded (see above); its part of "
+            f"{CLASS_MEMBERS_FILE} is kept from the previous member list"
+        )
+        failed = True
+    else:
+        message = f"{source.name} checkout not found at {checkout} (no {source.marker})"
+        if given:
+            log.error(f"{message}; its part of {CLASS_MEMBERS_FILE} is kept from the previous member list")
+            failed = True
+        else:
+            log.warning(
+                f"{message}; its part of {CLASS_MEMBERS_FILE} is kept from the previous member list. "
+                f"Pass {source.option} to refresh it."
+            )
+    part = _previous_part(source, out_path, record_classes)
+    if not part.entries.get(source.required_entry):
+        log.error(
+            f"{CLASS_MEMBERS_FILE} would have no {source.name} part, so {source.unchecked} would go unchecked; "
+            f"pass {source.option} with a checkout"
+        )
+        failed = True
+    return part, failed
+
+
+def _previous_part(
+    source: _PartSource, path: Path, record_classes: dict[str, dict[str, Any]],
+) -> _Part:
+    """The part `source` added to the member list already at `path` (or, when
+    there is none, at the path the checker reads), less any class whose name
+    a record class now has; empty when there is none."""
+    if not path.exists() and DEFAULT_CLASS_MEMBERS_PATH.exists():
+        log.info(f"no {CLASS_MEMBERS_FILE} at {path}; the {source.name} part is taken from {DEFAULT_CLASS_MEMBERS_PATH}")
+        path = DEFAULT_CLASS_MEMBERS_PATH
+    empty = _Part(classes={}, entries=_empty_entries(source.name), version="not synced")
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        classes = {
+            name: entry for name, entry in previous["classes"].items()
+            if entry.get("source") == source.name and name not in record_classes
+        }
+        entries = {key: previous.get(key, empty_value) for key, empty_value in _empty_entries(source.name).items()}
+        for key in source.class_maps:
+            entries[key] = {name: cls for name, cls in entries.get(key, {}).items() if cls in classes}
+        version = str(previous.get("sources", {}).get(source.name, "unknown"))
+    except FileNotFoundError:
+        log.warning(f"no previous member list at {path}; no {source.name} part kept")
+        return empty
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.warning(f"no previous {source.name} part in {path} ({exc}); none kept")
+        return empty
+    return _Part(classes=classes, entries=entries, version=version)
+
+
+# ── Following exports ────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Unresolved:
+    reason: str
+
+
+@dataclass(frozen=True)
+class _Export:
+    """Where an export ends up: the module that declares it and what it is
+    there (a class name, an `Instance`, `_NAMESPACE` for a whole module, or
+    None for another value), with its kind when the module shows it."""
+
+    module: Path
+    value: str | Instance | None
+    kind: str
+
+
+_NAMESPACE = "*"
+# Re-export chains longer than this are taken as a cycle.
+_MAX_EXPORT_HOPS = 10
+
+
+class _NotExported:
+    """A name a module (and the modules it `export *`s) does not export."""
+
+
+_NOT_EXPORTED = _NotExported()
+
+
+class _ExportResolver:
+    """Follows exports the way an ES module loader does: a name a module
+    exports itself, a name it re-exports or imports and exports again, and a
+    name one of its `export * from` modules exports. Every module path is
+    relative to the module naming it."""
+
+    def __init__(self) -> None:
+        self._read: dict[Path, ModuleExports | _Unresolved] = {}
+
+    def names(self, module: Path, _seen: frozenset[Path] = frozenset()) -> set[str] | _Unresolved:
+        """Every name `module` exports, through its `export *` modules."""
+        exports = self._exports(module)
+        if isinstance(exports, _Unresolved):
+            return exports
+        names = set(exports.values)
+        for star in exports.star_sources:
+            target = self._target(module, star)
+            if isinstance(target, _Unresolved):
+                return target
+            if target in _seen or len(_seen) >= _MAX_EXPORT_HOPS:
+                return _Unresolved(f"`export * from {star!r}` in {module} loops or nests too deep")
+            star_names = self.names(target, _seen | {module})
+            if isinstance(star_names, _Unresolved):
+                return star_names
+            names.update(name for name in star_names if name != "default")
+        return names
+
+    def resolve(self, module: Path, name: str) -> _Export | _Unresolved | None:
+        """Where `name`, exported by `module`, is declared; None (warned
+        about) when the module does not export it, which is `undefined` at
+        runtime."""
+        found = self._find(module, name, 0)
+        return self._missing(module, name) if found is _NOT_EXPORTED else found
+
+    def _missing(self, module: Path, name: str) -> _Unresolved | None:
+        """A name `module` does not export: unresolved when the module also
+        exports through `module.exports`, which may hold it; otherwise
+        `undefined` at runtime, warned about."""
+        exports = self._exports(module)
+        if not isinstance(exports, _Unresolved) and exports.commonjs:
+            return _Unresolved(f"{module} exports through `module.exports`, which the reader does not follow")
+        log.warning(f"{module} has no such export; {name} is undefined at runtime")
+        return None
+
+    def follow(self, module: Path, value: ExportValue, hops: int = 0) -> _Export | _Unresolved | None:
+        """Where a value `module` binds is declared, following imports."""
+        if not isinstance(value, ReExport):
+            return _Export(module, value, UNKNOWN)
+        target = self._target(module, value.module)
+        if isinstance(target, _Unresolved):
+            return target
+        if value.imported == _NAMESPACE:
+            return _Export(target, _NAMESPACE, FIELD)
+        found = self._find(target, value.imported, hops + 1)
+        return self._missing(target, value.exported) if found is _NOT_EXPORTED else found
+
+    def _find(self, module: Path, name: str, hops: int) -> _Export | _Unresolved | _NotExported | None:
+        if hops > _MAX_EXPORT_HOPS:
+            return _Unresolved(f"more than {_MAX_EXPORT_HOPS} re-export hops reaching {name!r} in {module}")
+        exports = self._exports(module)
+        if isinstance(exports, _Unresolved):
+            return exports
+        if name in exports.values:
+            value = exports.values[name]
+            if isinstance(value, ReExport):
+                return self.follow(module, value, hops)
+            return _Export(module, value, exports.kinds.get(name, UNKNOWN))
+        if name == "default":
+            return _NOT_EXPORTED
+        for star in exports.star_sources:
+            target = self._target(module, star)
+            if isinstance(target, _Unresolved):
+                return target
+            found = self._find(target, name, hops + 1)
+            if found is not _NOT_EXPORTED:
+                return found
+        return _NOT_EXPORTED
+
+    def _target(self, module: Path, relative: str) -> Path | _Unresolved:
+        target = _module_file(module.parent, relative) if relative.startswith(".") else None
+        return target if target is not None else _Unresolved(
+            f"module {relative!r} (from {module}) is not a file in the checkout",
+        )
+
+    def _exports(self, module: Path) -> ModuleExports | _Unresolved:
+        if module not in self._read:
+            exports = module_exports(module.read_text(encoding="utf-8"))
+            self._read[module] = exports if exports is not None else _Unresolved(f"{module} could not be parsed")
+        return self._read[module]
+
+
+# ── The parts of the member list ─────────────────────────────────────────────
+
+
+def _rules_config_part(rules_config: Path, record_classes: dict[str, dict[str, Any]]) -> _Part:
+    """Every class rules-config's `rules.js` exports, however it exports it.
+    An export that is not a class (a function, an object) is not recorded;
+    one whose module or class cannot be read leaves the part incomplete."""
+    classes = dict(record_classes)
+    exports: dict[str, str] = {}
+    complete = True
+    index = rules_config / _RULES_CONFIG_EXPORTS
+    resolver = _ExportResolver()
+    names = resolver.names(index)
+    if isinstance(names, _Unresolved):
+        log.error(f"rules-config exports: {names.reason}")
+        names, complete = set(), False
+    for name in sorted(names - {"default"}):
+        found = resolver.resolve(index, name)
+        if isinstance(found, _Unresolved):
+            log.error(f"rules-config export {name}: {found.reason}")
+            complete = False
+        elif found is None or not isinstance(found.value, str) or found.value == _NAMESPACE:
+            log.info(f"rules-config export {name}: not a class; not recorded")
+        elif _add_class_with_parents(classes, found.module, found.value, "rules-config"):
+            exports[name] = found.value
+        else:
+            log.error(f"rules-config export {name}: class {found.value} could not be recorded")
+            complete = False
+    own = {name: entry for name, entry in classes.items() if name not in record_classes}
+    return _Part(classes=own, entries={"rules_config_exports": exports}, version=_git_head(rules_config),
+                 complete=complete)
+
+
+_HEALTH_MODULES_INDEX = "src/index.js"
+# The `imports` keys avni-client's RuleEvaluationService.getImports() takes
+# from avni-health-modules.
+_HEALTH_MODULE_IMPORTS: tuple[str, ...] = ("common", "motherCalculations")
+_HEALTH_MODULES_SOURCE = "avni-health-modules"
+
+
+def _health_modules_part(checkout: Path, record_classes: dict[str, dict[str, Any]]) -> _Part:
+    """A class per `imports` value avni-health-modules gives a rule, named
+    `imports.<key>`: the members of the object `common` is built as, and
+    the exports of the module `motherCalculations` is."""
+    index = checkout / _HEALTH_MODULES_INDEX
+    exported = commonjs_object_exports(index.read_text(encoding="utf-8"))
+    resolver = _ExportResolver()
+    classes: dict[str, dict[str, Any]] = {}
+    imports_classes: dict[str, str] = {}
+    complete = exported is not None
+    if exported is None:
+        log.error(f"{index} could not be parsed")
+    for key in _HEALTH_MODULE_IMPORTS if exported is not None else ():
+        if key not in exported:
+            log.error(f"{index} does not put {key!r} in module.exports")
+            complete = False
             continue
-        for pattern in _METHOD_PATTERNS:
-            match = pattern.match(line)
-            if not match:
-                continue
-            name = match.group(1)
-            if name.startswith("_") or name in _SKIP_NAMES or name in _RESERVED_WORDS:
-                break
-            params = match.group(2).strip() if match.lastindex and match.lastindex >= 2 else ""
-            yield name, params, idx
-            break
+        found = resolver.follow(index, exported[key])
+        members = _imports_value_members(resolver, found, key)
+        if members is None:
+            complete = False
+            continue
+        class_name = f"imports.{key}"
+        if class_name in record_classes:
+            log.error(f"{class_name} has the name of a record class; not recorded")
+            complete = False
+            continue
+        classes[class_name] = members
+        imports_classes[key] = class_name
+    return _Part(classes=classes, entries={"imports_classes": imports_classes},
+                 version=_package_version(checkout), complete=complete)
 
 
-def _extract_public_methods(js: str) -> list[tuple[str, str]]:
-    """Extract `(name, parameter_list)` pairs from a JS class body.
+def _imports_value_members(
+    resolver: _ExportResolver, found: _Export | _Unresolved | None, key: str,
+) -> dict[str, Any] | None:
+    """The class entry for an `imports` value: the members of an instance
+    of a local constructor, or the exports of a module namespace; None
+    (logged) when it is neither or cannot be read."""
+    if isinstance(found, _Unresolved):
+        log.error(f"imports.{key}: {found.reason}")
+        return None
+    if found is not None and isinstance(found.value, Instance):
+        js_class = constructor_members(found.module.read_text(encoding="utf-8"), found.value.constructor)
+        if js_class is None or not js_class.members:
+            log.error(f"imports.{key}: no members of {found.value.constructor} in {found.module} could be read")
+            return None
+        members = {name: member.kind for name, member in sorted(js_class.members.items())}
+        open_ = js_class.open
+        needs_services = sorted(name for name, member in js_class.members.items() if _needs_services(member))
+    elif found is not None and found.value == _NAMESPACE:
+        names = resolver.names(found.module)
+        if isinstance(names, _Unresolved):
+            log.error(f"imports.{key}: {names.reason}")
+            return None
+        members = {}
+        for name in sorted(names - {"default"}):
+            member = resolver.resolve(found.module, name)
+            if isinstance(member, _Unresolved):
+                log.error(f"imports.{key}.{name}: {member.reason}")
+                return None
+            members[name] = member.kind if member is not None else UNKNOWN
+        open_, needs_services = False, []
+    else:
+        log.error(f"imports.{key}: not an object the source shows the members of; not recorded")
+        return None
+    return {
+        "source": _HEALTH_MODULES_SOURCE, "extends": None, "members": members, "open": open_,
+        "needs_services": needs_services, "returns_self": [], "returns": {},
+    }
 
-    Best-effort regex — not a real JS parser. Parameter list is captured
-    verbatim from the source (e.g. `'conceptNameOrUuid, currentEncounter'`)
-    so the catalog can show realistic call sites.
-    """
-    seen: dict[str, str] = {}
-    for name, params, _idx in _iter_method_declarations(js):
-        seen.setdefault(name, params)
-    return list(seen.items())
+
+# The file of avni-client that runs a form's rules with `eval`, and the
+# sources searched for globals the app sets.
+_RULE_RUNNER = "packages/openchs-android/src/service/RuleEvaluationService.js"
+_CLIENT_SOURCES = "packages/openchs-android/src"
+_GLOBAL_ASSIGNMENT = re.compile(r"\b(?:global|globalThis|window)\.([A-Za-z_$][\w$]*)\s*=(?!=)")
+
+
+def _client_part(checkout: Path, record_classes: dict[str, dict[str, Any]]) -> _Part:
+    """The names a rule can use without declaring them, besides JavaScript's
+    and the platform's globals: `rule_scope_globals`, the globals the app
+    itself sets (`global.x = …`), and `rule_runner_names`, the names the
+    rule runner's module and its `eval`-calling functions declare, which a
+    rule sees only where `eval` runs in the caller's scope."""
+    runner = checkout / _RULE_RUNNER
+    runner_names = eval_scope_names(runner.read_text(encoding="utf-8"))
+    if runner_names is None:
+        log.error(f"{runner} could not be parsed")
+    app_globals: set[str] = set()
+    for source_file in sorted((checkout / _CLIENT_SOURCES).rglob("*.js")):
+        app_globals.update(_GLOBAL_ASSIGNMENT.findall(source_file.read_text(encoding="utf-8")))
+    return _Part(
+        classes={},
+        entries={"rule_scope_globals": sorted(app_globals), "rule_runner_names": sorted(runner_names or ())},
+        version=_git_head(checkout),
+        complete=runner_names is not None,
+    )
+
+
+_SOURCE_PARTS: tuple[_PartSource, ...] = (
+    _PartSource(
+        name="rules-config", option="--rules-config", marker=_RULES_CONFIG_EXPORTS,
+        default_path=lambda: _RULES_CONFIG_DEFAULT, read=_rules_config_part,
+        required_entry="rules_config_exports", class_maps=("rules_config_exports",),
+        unchecked="builder and RuleCondition calls",
+    ),
+    _PartSource(
+        name=_HEALTH_MODULES_SOURCE, option="--health-modules", marker=_HEALTH_MODULES_INDEX,
+        default_path=lambda: _HEALTH_MODULES_DEFAULT, read=_health_modules_part,
+        required_entry="imports_classes", class_maps=("imports_classes",),
+        unchecked="imports.common and imports.motherCalculations calls",
+    ),
+    _PartSource(
+        name="avni-client", option="--avni-client", marker=_RULE_RUNNER,
+        default_path=lambda: _AVNI_CLIENT_DEFAULT, read=_client_part,
+        required_entry="rule_runner_names", class_maps=(),
+        unchecked="names a rule uses without declaring them",
+    ),
+)
+
+
+def _empty_entries(part_name: str) -> dict[str, Any]:
+    """The top-level member-list entries a part owns, each empty."""
+    return {
+        "rules-config": {"rules_config_exports": {}},
+        _HEALTH_MODULES_SOURCE: {"imports_classes": {}},
+        "avni-client": {"rule_scope_globals": [], "rule_runner_names": []},
+    }[part_name]
+
+
+def _add_class_with_parents(
+    classes: dict[str, dict[str, Any]], js_path: Path | None, class_name: str, source: str,
+) -> bool:
+    """Record `class_name` from `js_path` and the classes it extends. False
+    when the class itself is not recorded; a parent that cannot be read
+    leaves an `extends` the checker treats as incomplete. A class named like
+    one already recorded from the other source is not recorded at all, so
+    neither inherits the other's members."""
+    added: list[str] = []
+    while True:
+        known = classes.get(class_name)
+        if known is not None:
+            if known["source"] == source:
+                return True
+            log.warning(f"{source} class {class_name} has the name of a {known['source']} class; not recorded")
+            for name in added:
+                del classes[name]
+            return False
+        if js_path is None or not js_path.is_file():
+            log.warning(f"no module found for class {class_name} ({js_path}); not recorded")
+            return bool(added)
+        js = js_path.read_text(encoding="utf-8")
+        js_class = parse_class(js, class_name)
+        if js_class is None:
+            log.warning(f"no class {class_name} in {js_path}")
+            return bool(added)
+        added.append(class_name)
+        classes[class_name] = {
+            "source": source,
+            "extends": js_class.parent,
+            "members": {name: member.kind for name, member in sorted(js_class.members.items())},
+            "open": js_class.open,
+            "needs_services": sorted(name for name, member in js_class.members.items() if _needs_services(member)),
+            "returns_self": sorted(js_class.returns_self),
+            "returns": dict(sorted(js_class.returns_class.items())),
+        }
+        if js_class.parent is None:
+            return True
+        parent_module = import_path(js, js_class.parent)
+        if parent_module is None:
+            log.warning(f"{class_name} extends {js_class.parent}, whose module is not imported; parent skipped")
+            return True
+        js_path = _module_file(js_path.parent, parent_module)
+        class_name = js_class.parent
+
+
+def _module_file(base: Path, relative: str) -> Path | None:
+    """The file an ES import of `relative` from `base` loads: `<p>.js`,
+    `<p>` when it already ends in `.js`, or `<p>/index.js`."""
+    target = base / relative
+    candidates = [target] if relative.endswith(".js") else [Path(f"{target}.js"), target / "index.js"]
+    return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
+def _package_version(package_dir: Path) -> str:
+    try:
+        return json.loads((package_dir / "package.json").read_text(encoding="utf-8")).get("version", "unknown")
+    except (OSError, json.JSONDecodeError):
+        return "unknown"
+
+
+def _git_head(checkout: Path) -> str:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, check=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return completed.stdout.strip() or "unknown"
 
 
 # Hand-curated annotations for the MVP set — the helpers SDD §6.1 names as
@@ -473,27 +1143,38 @@ def _load_existing_helpers(path: Path) -> dict[str, dict[str, Any]]:
 def _merge_helpers(
     class_name: str,
     var_name: str,
-    methods: list[tuple[str, str]],
+    members: list[ClassMember],
     existing: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Combine source-derived `(name, params)` pairs with the existing catalog.
+    js_class: JsClass,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Combine the members read from source with the existing catalog;
+    returns the rows and the names of prior rows to drop only on `--prune`
+    (the caller decides).
 
-    Precedence on each field:
+    The `signature` always comes from source, so a catalog row can never
+    teach a call the class no longer takes. Precedence on `use_when` /
+    `example_snippet`:
       1. Prior hand-written value wins.
       2. Otherwise, MVP annotation overlay (see _MVP_ANNOTATIONS).
-      3. Otherwise, regex-derived value (or empty).
+      3. Otherwise, empty.
+    Prior rows for members a rule cannot use on an instance (statics,
+    private names, members taking an app service) are removed. A prior row
+    for a member the class still declares, but not as a getter or method the
+    source can show (a setter, a field, a member of unknown kind), is kept as
+    it is. Any other prior row is returned for the caller to keep or prune.
     """
+    not_for_rules = _not_for_rules(js_class)
     merged: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for method, params in methods:
-        name = f"{class_name}.{method}"
+    for member in members:
+        name = f"{class_name}.{member.name}"
         seen.add(name)
         prior = existing.get(name, {})
         annot_use_when, annot_snippet = _annotation_for(name)
-        derived_signature = f"{var_name}.{method}({params})" if params else f"{var_name}.{method}()"
         entry: dict[str, Any] = {
             "name": name,
-            "signature": prior.get("signature") or derived_signature,
+            "kind": member.kind,
+            "signature": _derived_signature(var_name, member),
             "use_when": prior.get("use_when") or annot_use_when,
             "example_snippet": prior.get("example_snippet") or annot_snippet,
         }
@@ -503,13 +1184,31 @@ def _merge_helpers(
         if prior.get("applies_to"):
             entry["applies_to"] = prior["applies_to"]
         merged.append(entry)
-    # Keep any hand-written rows whose method is no longer detectable in source —
-    # they may have been added intentionally despite a non-trivial declaration.
-    for name, entry in existing.items():
-        if name not in seen:
-            merged.append(entry)
+    unproduced = [name for name in existing if name not in seen]
+    left_out = sorted(name for name in unproduced if name.split(".", 1)[-1] in not_for_rules)
+    if left_out:
+        log.info(f"{class_name}: removed {len(left_out)} row(s) a rule cannot use on an instance: {left_out}")
+    still_declared = sorted(
+        name for name in unproduced
+        if name.split(".", 1)[-1] not in not_for_rules and name.split(".", 1)[-1] in js_class.members
+    )
+    if still_declared:
+        log.info(
+            f"{class_name}: kept {len(still_declared)} row(s) for members the source declares without showing "
+            f"them as a getter or method: {still_declared}"
+        )
+        merged.extend(existing[name] for name in still_declared)
+    missing = sorted(
+        name for name in unproduced if name not in left_out and name not in still_declared
+    )
     merged.sort(key=lambda e: e["name"])
-    return merged
+    return merged, missing
+
+
+def _derived_signature(var_name: str, member: ClassMember) -> str:
+    if member.kind == GETTER:
+        return f"{var_name}.{member.name}"
+    return f"{var_name}.{member.name}({member.params})"
 
 
 # ── `ingest-examples` ─────────────────────────────────────────────────────────
@@ -528,6 +1227,11 @@ def cmd_ingest_examples(xlsx: Path, tab: str, root: Path, rule_kind: str) -> int
     tabs vary in shape — form-level tabs carry
     ``ORG name | Form name | Rule | Prompt`` while the Field-rules tab
     adds ``field_name`` and ``kind``. Both are handled by the same loop.
+
+    A row whose rule the checker shows throws when it runs (a property
+    called, a missing method, an undeclared name) is not written, and the
+    file an earlier ingest wrote for it is removed, so the generator never
+    copies a broken call from an example.
     """
     if not xlsx.exists():
         log.error(f"xlsx not found: {xlsx}")
@@ -579,13 +1283,26 @@ def cmd_ingest_examples(xlsx: Path, tab: str, root: Path, rule_kind: str) -> int
             )
             continue
 
+        slug_basis = f"{org}_{form}_{field_name}" if field_name else f"{org}_{form}"
+        slug = _slug(slug_basis)
+        path = out_dir / f"{slug}.md"
+
+        defects = _runtime_defects(rule_js, rule_kind)
+        if defects:
+            stats.skipped += 1
+            log.warning(
+                f"row skipped (org={org!r} form={form!r} field={field_name!r}): the rule throws when it "
+                f"runs, so it would teach a broken call: {defects}"
+            )
+            if path.exists():
+                path.unlink()
+                log.warning(f"removed {path}, the example an earlier ingest wrote for this row")
+            continue
+
         entity_param = _derive_entity_param(rule_js) or "individual"
         encounter_types = _derive_encounter_types(rule_js)
         concepts = _derive_concepts(rule_js)
 
-        slug_basis = f"{org}_{form}_{field_name}" if field_name else f"{org}_{form}"
-        slug = _slug(slug_basis)
-        path = out_dir / f"{slug}.md"
         path.write_text(
             _render_example(
                 rule_kind, prompt, entity_param, encounter_types,
@@ -599,6 +1316,23 @@ def cmd_ingest_examples(xlsx: Path, tab: str, root: Path, rule_kind: str) -> int
 
     log.info(f"ingest-examples done — wrote {stats.written}, skipped {stats.skipped}")
     return 0
+
+
+# Checker warnings that show a rule throws on any form it is put on.
+_RUNTIME_DEFECTS: tuple[str, ...] = (
+    PROPERTY_CALLED_WARNING, UNKNOWN_METHOD_WARNING, UNDECLARED_NAME_WARNING, "JS parse error",
+    "IIFE shape mismatch", "empty JS",
+)
+
+
+def _runtime_defects(js: str, rule_kind: str) -> list[str]:
+    """What the rule checker finds that makes `js` throw whatever form it is
+    on; the form is not known here, so `params.entity` is left untyped and
+    only calls on values whose class is certain anyway are judged."""
+    kind = RuleKind(rule_kind)
+    spec = RuleSpec(rule_kind=kind, intent="", form_name="", form_type="Unknown")
+    _ok, warnings = check(RuleResult(rule_kind=kind, js=js, confidence="high"), spec)
+    return [warning for warning in warnings if warning.startswith(_RUNTIME_DEFECTS)]
 
 
 def _resolve_column_indices(header_row: tuple) -> dict[str, int]:
@@ -791,6 +1525,11 @@ def cmd_enrich_use_when(
     if not source.exists():
         log.error(f"avni-models source not found: {source}")
         return 2
+    try:
+        ensure_js_reader()
+    except JsReaderUnavailable as exc:
+        log.error(f"cannot read JavaScript sources: {exc}")
+        return 2
 
     entities_dir = root / "helpers" / "entities"
     if not entities_dir.exists():
@@ -824,7 +1563,8 @@ def cmd_enrich_use_when(
             log.warning(f"{catalog_path} is not a JSON array — skipping")
             continue
 
-        bodies = _extract_method_bodies(js_path.read_text(encoding="utf-8"))
+        parsed = parse_class(js_path.read_text(encoding="utf-8"), class_name)
+        bodies = parsed.bodies if parsed is not None else {}
         targets: list[tuple[int, str, str]] = []  # (entry_index, method, body)
         for idx, entry in enumerate(entries):
             if entry.get("use_when"):
@@ -890,82 +1630,6 @@ def _render_enrich_user_prompt(
         parts.append("```")
         parts.append("")
     return "\n".join(parts)
-
-
-def _extract_method_bodies(js: str) -> dict[str, str]:
-    """Return `{method_name: body_text}` for every top-level method in a class.
-
-    Best-effort brace-balancing extractor — not a real JS parser, but the
-    avni-models classes are flat enough that this works in practice. Matches
-    that fall inside an already-captured body are skipped so nested
-    function-like syntax isn't recorded as a separate method.
-    """
-    lines = js.splitlines()
-    out: dict[str, str] = {}
-    skip_until = -1
-    for name, _params, idx in _iter_method_declarations(js):
-        if idx <= skip_until:
-            continue
-        if name in out:
-            # Keep the first definition; later ones could be call-sites the
-            # permissive regex matched.
-            continue
-        body_lines, end = _collect_balanced_body(lines, idx)
-        if body_lines:
-            out[name] = "\n".join(body_lines)
-            skip_until = end
-    return out
-
-
-def _collect_balanced_body(
-    lines: list[str], start: int,
-) -> tuple[list[str], int]:
-    """Capture lines from `start` until the method's outer `{...}` closes.
-
-    Returns the captured lines plus the index of the closing line. If no brace
-    balance is reached (truncated source / arrow-no-body), returns ([], start).
-    """
-    depth = 0
-    seen_open = False
-    captured: list[str] = []
-    for j in range(start, len(lines)):
-        line = lines[j]
-        captured.append(line)
-        # Track depth across `{` and `}` characters, ignoring those inside
-        # string / template literals via a light state machine.
-        depth += _net_brace_delta(line)
-        if not seen_open and "{" in line:
-            seen_open = True
-        if seen_open and depth == 0:
-            return captured, j
-    return [], start
-
-
-def _net_brace_delta(line: str) -> int:
-    """Net `{` - `}` count for a single line, ignoring quoted braces."""
-    delta = 0
-    i = 0
-    n = len(line)
-    in_str: str | None = None  # one of "'\"`" when inside a string literal
-    while i < n:
-        ch = line[i]
-        if in_str:
-            if ch == "\\":
-                i += 2
-                continue
-            if ch == in_str:
-                in_str = None
-        else:
-            if ch in ("'", '"', "`"):
-                in_str = ch
-            elif ch == "/" and i + 1 < n and line[i + 1] == "/":
-                break  # rest is a line comment
-            elif ch == "{":
-                delta += 1
-            elif ch == "}":
-                delta -= 1
-        i += 1
-    return delta
 
 
 if __name__ == "__main__":

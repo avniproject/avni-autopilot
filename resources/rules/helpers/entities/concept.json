@@ -1,306 +1,343 @@
 [
   {
-    "name": "Concept.Media",
-    "signature": "concept.Media()",
-    "use_when": "Rule needs to access all media files (image, video, audio) attached to the concept.",
-    "example_snippet": ""
-  },
-  {
     "name": "Concept.abnormalAnswers",
+    "kind": "method",
     "signature": "concept.abnormalAnswers()",
     "use_when": "Validation or summary rule flags concept answers marked as abnormal.",
     "example_snippet": ""
   },
   {
     "name": "Concept.addAnswer",
+    "kind": "method",
     "signature": "concept.addAnswer(concept)",
     "use_when": "Internal mutation \u2014 adds a new concept answer; rarely called from rules.",
     "example_snippet": ""
   },
   {
     "name": "Concept.answers",
-    "signature": "concept.answers()",
+    "kind": "getter",
+    "signature": "concept.answers",
     "use_when": "Rule accesses raw list of ConceptAnswer objects for this concept.",
     "example_snippet": ""
   },
   {
-    "name": "Concept.associateChild",
-    "signature": "concept.associateChild(child, childEntityClass, childResource, entityService)",
-    "use_when": "Internal framework method \u2014 associates child ConceptAnswers during deserialization; not called from rules.",
-    "example_snippet": ""
-  },
-  {
     "name": "Concept.cloneForReference",
+    "kind": "method",
     "signature": "concept.cloneForReference()",
     "use_when": "Internal utility \u2014 returns concept itself; rarely needed in rule logic.",
     "example_snippet": ""
   },
   {
     "name": "Concept.datatype",
-    "signature": "concept.datatype()",
+    "kind": "getter",
+    "signature": "concept.datatype",
     "use_when": "Rule checks the data type (text, numeric, coded) of this concept.",
     "example_snippet": ""
   },
   {
-    "name": "Concept.fromResource",
-    "signature": "concept.fromResource(conceptResource, entityService)",
-    "use_when": "Internal deserialization \u2014 builds Concept from server resource; framework use only.",
-    "example_snippet": ""
-  },
-  {
     "name": "Concept.getAnswerWithConceptName",
+    "kind": "method",
     "signature": "concept.getAnswerWithConceptName(answerName)",
     "use_when": "Rule retrieves a specific answer option by its concept name.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getAnswerWithConceptUuid",
+    "kind": "method",
     "signature": "concept.getAnswerWithConceptUuid(answerConceptUuid)",
     "use_when": "Rule retrieves a specific answer option by its concept UUID.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getAnswers",
+    "kind": "method",
     "signature": "concept.getAnswers()",
     "use_when": "Rule accesses sorted, non-voided answer options for display or validation.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getImageMedia",
+    "kind": "method",
     "signature": "concept.getImageMedia()",
     "use_when": "Rule filters to image media only from the concept's media collection.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getImageUrl",
+    "kind": "method",
     "signature": "concept.getImageUrl()",
     "use_when": "Eligibility or summary rule retrieves the primary image URL for display.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getPossibleAnswerConcept",
+    "kind": "method",
     "signature": "concept.getPossibleAnswerConcept(nameOrUuid)",
     "use_when": "Rule finds an answer option matching a name or UUID.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getValueWrapperFor",
+    "kind": "method",
     "signature": "concept.getValueWrapperFor(obsValue)",
     "use_when": "Rule wraps an observation value into the appropriate typed container for processing.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getVideoMedia",
+    "kind": "method",
     "signature": "concept.getVideoMedia()",
     "use_when": "Rule filters to video media only from the concept's media collection.",
     "example_snippet": ""
   },
   {
     "name": "Concept.getVideoUrl",
+    "kind": "method",
     "signature": "concept.getVideoUrl()",
     "use_when": "Eligibility or summary rule retrieves the primary video URL for display.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hasAnswersWithMedia",
+    "kind": "method",
     "signature": "concept.hasAnswersWithMedia()",
     "use_when": "Rule checks whether any answer option has associated media.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hasImage",
+    "kind": "method",
     "signature": "concept.hasImage()",
     "use_when": "Rule checks whether the concept has attached image media.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hasMedia",
+    "kind": "method",
     "signature": "concept.hasMedia()",
     "use_when": "Rule checks whether concept or its answers have any attached media.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hasVideo",
+    "kind": "method",
     "signature": "concept.hasVideo()",
     "use_when": "Eligibility or summary rules need to check whether video media has been captured.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hiAbsolute",
-    "signature": "concept.hiAbsolute()",
+    "kind": "getter",
+    "signature": "concept.hiAbsolute",
     "use_when": "Validation rules compare numeric observation values against absolute high thresholds.",
     "example_snippet": ""
   },
   {
     "name": "Concept.hiNormal",
-    "signature": "concept.hiNormal()",
+    "kind": "getter",
+    "signature": "concept.hiNormal",
     "use_when": "Validation rules compare numeric observation values against normal high thresholds.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isAbnormal",
+    "kind": "method",
     "signature": "concept.isAbnormal(value)",
     "use_when": "Validation rules flag observations as abnormal based on numeric ranges or coded answer definitions.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isAboveHiAbsolute",
+    "kind": "method",
     "signature": "concept.isAboveHiAbsolute(value)",
     "use_when": "Validation rules reject numeric observations exceeding absolute upper limits.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isAboveHiNormal",
+    "kind": "method",
     "signature": "concept.isAboveHiNormal(value)",
     "use_when": "Validation rules warn when numeric observations exceed normal upper thresholds.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isBelowLowAbsolute",
+    "kind": "method",
     "signature": "concept.isBelowLowAbsolute(value)",
     "use_when": "Validation rules reject numeric observations below absolute lower limits.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isBelowLowNormal",
+    "kind": "method",
     "signature": "concept.isBelowLowNormal(value)",
     "use_when": "Validation rules warn when numeric observations fall below normal lower thresholds.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isCodedConcept",
+    "kind": "method",
     "signature": "concept.isCodedConcept()",
     "use_when": "Rules check whether a field accepts multiple-choice (coded) answers.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isDurationConcept",
+    "kind": "method",
     "signature": "concept.isDurationConcept()",
     "use_when": "Rules determine if a field captures duration values.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isEncounterConcept",
+    "kind": "method",
     "signature": "concept.isEncounterConcept()",
     "use_when": "Rules check whether a field references encounter entities.",
     "example_snippet": ""
   },
   {
+    "name": "Concept.isHidden",
+    "kind": "method",
+    "signature": "concept.isHidden()",
+    "use_when": "",
+    "example_snippet": ""
+  },
+  {
     "name": "Concept.isIdConcept",
+    "kind": "method",
     "signature": "concept.isIdConcept()",
     "use_when": "Rules determine if a field stores identifier values.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isMediaConcept",
+    "kind": "method",
     "signature": "concept.isMediaConcept()",
     "use_when": "Rules check whether a field captures image, video, or file attachments.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isMediaSelectConcept",
+    "kind": "method",
     "signature": "concept.isMediaSelectConcept()",
     "use_when": "Rules determine if a field accepts media selection (image, video, file).",
     "example_snippet": ""
   },
   {
     "name": "Concept.isMobileNo",
+    "kind": "method",
     "signature": "concept.isMobileNo()",
     "use_when": "Internal metadata check \u2014 confirms field records primary or alternate contact number.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isPhoneNumberConcept",
+    "kind": "method",
     "signature": "concept.isPhoneNumberConcept()",
     "use_when": "Rules check whether a field stores phone number data.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isPrimitive",
+    "kind": "method",
     "signature": "concept.isPrimitive()",
     "use_when": "Rules distinguish simple data types (text, numeric, date) from complex structures.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isQuestionGroup",
+    "kind": "method",
     "signature": "concept.isQuestionGroup()",
     "use_when": "Rules check whether a field groups related sub-questions.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isSelectConcept",
+    "kind": "method",
     "signature": "concept.isSelectConcept()",
     "use_when": "Rules determine if a field allows selection from predefined options or entities.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isSubjectConcept",
+    "kind": "method",
     "signature": "concept.isSubjectConcept()",
     "use_when": "Rules check whether a field references subject (beneficiary) entities.",
     "example_snippet": ""
   },
   {
     "name": "Concept.isType",
+    "kind": "method",
     "signature": "concept.isType(type)",
     "use_when": "Validation rule checks if concept has specific datatype (e.g., numeric, coded, text).",
     "example_snippet": ""
   },
   {
     "name": "Concept.keyValues",
-    "signature": "concept.keyValues()",
+    "kind": "getter",
+    "signature": "concept.keyValues",
     "use_when": "Eligibility or summary rule retrieves coded concept's key-value pairs for conditional logic.",
     "example_snippet": ""
   },
   {
     "name": "Concept.lowAbsolute",
-    "signature": "concept.lowAbsolute()",
+    "kind": "getter",
+    "signature": "concept.lowAbsolute",
     "use_when": "Validation rule checks if numeric observation exceeds concept's absolute lower bound.",
     "example_snippet": ""
   },
   {
     "name": "Concept.lowNormal",
-    "signature": "concept.lowNormal()",
+    "kind": "getter",
+    "signature": "concept.lowNormal",
     "use_when": "Summary rule displays or validation rule checks observation against concept's normal lower range.",
     "example_snippet": ""
   },
   {
     "name": "Concept.media",
-    "signature": "concept.media()",
+    "kind": "getter",
+    "signature": "concept.media",
     "use_when": "Summary rule retrieves concept's associated media files (images, documents) for display.",
     "example_snippet": ""
   },
   {
     "name": "Concept.name",
-    "signature": "concept.name()",
+    "kind": "getter",
+    "signature": "concept.name",
     "use_when": "Any rule accesses concept's display name for labels or logging.",
     "example_snippet": ""
   },
   {
     "name": "Concept.recordByKey",
+    "kind": "method",
     "signature": "concept.recordByKey(key)",
     "use_when": "Validation or eligibility rule looks up coded concept answer by its key identifier.",
     "example_snippet": ""
   },
   {
     "name": "Concept.recordValueByKey",
+    "kind": "method",
     "signature": "concept.recordValueByKey(key)",
     "use_when": "Eligibility or summary rule retrieves the value of a coded concept answer by key.",
     "example_snippet": ""
   },
   {
     "name": "Concept.translatedFieldValue",
-    "signature": "concept.translatedFieldValue()",
+    "kind": "getter",
+    "signature": "concept.translatedFieldValue",
     "use_when": "Internal \u2014 returns concept name for framework localization; rarely called directly from rules.",
     "example_snippet": ""
   },
   {
     "name": "Concept.unit",
-    "signature": "concept.unit()",
+    "kind": "getter",
+    "signature": "concept.unit",
     "use_when": "Summary rule displays measurement unit with numeric observation values.",
     "example_snippet": ""
   },
   {
     "name": "Concept.violatesRange",
+    "kind": "method",
     "signature": "concept.violatesRange(value)",
     "use_when": "Validation rule rejects observation if it falls outside concept's absolute min/max bounds.",
     "example_snippet": ""
